@@ -9,7 +9,7 @@ from app.models.catalog import Dish, Restaurant
 from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours
-from app.services.auth_service import get_profile
+from app.services.auth_service import get_profile, normalize_diet
 from app.services.guardrails import assert_dish_safe_for_user, check_max_total
 
 MAX_ITEM_QTY = 20
@@ -111,6 +111,7 @@ def add_item(
     quantity: int = 1,
     max_total: int | None = None,
     exclude_allergens: list[str] | None = None,
+    diet: str | None = None,
 ) -> dict[str, Any]:
     if quantity < 1 or quantity > MAX_ITEM_QTY:
         raise AppError(
@@ -140,8 +141,13 @@ def add_item(
 
     hours.assert_restaurant_open(rest)
     profile = get_profile(session, user)
+    req_diet = normalize_diet(diet) if diet is not None else None
     assert_dish_safe_for_user(
-        dish, profile, session=session, exclude_allergens=exclude_allergens
+        dish,
+        profile,
+        session=session,
+        exclude_allergens=exclude_allergens,
+        diet=req_diet,
     )
 
     now_utc: datetime = eta.now()
@@ -220,6 +226,8 @@ def update_quantity(
     dish_id: str,
     quantity: int,
     max_total: int | None = None,
+    exclude_allergens: list[str] | None = None,
+    diet: str | None = None,
 ) -> dict[str, Any]:
     if quantity < 0 or quantity > MAX_ITEM_QTY:
         raise AppError(
@@ -262,7 +270,14 @@ def update_quantity(
         dish = session.get(Dish, dish_id)
         if dish is not None:
             profile = get_profile(session, user)
-            assert_dish_safe_for_user(dish, profile, session=session)
+            req_diet = normalize_diet(diet) if diet is not None else None
+            assert_dish_safe_for_user(
+                dish,
+                profile,
+                session=session,
+                exclude_allergens=exclude_allergens,
+                diet=req_diet,
+            )
             if max_total is not None:
                 other_items = session.exec(
                     select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id != dish_id)

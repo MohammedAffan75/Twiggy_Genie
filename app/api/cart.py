@@ -16,10 +16,15 @@ class AddCartItemRequest(BaseModel):
     dish_id: str
     quantity: int = 1
     max_total: int | None = None
+    exclude_allergens: list[str] | None = None
+    diet: str | None = None
 
 
 class UpdateCartQtyRequest(BaseModel):
     quantity: int
+    max_total: int | None = None
+    exclude_allergens: list[str] | None = None
+    diet: str | None = None
 
 
 @router.get("/api/cart")
@@ -42,6 +47,8 @@ def add_cart_item_endpoint(
         dish_id=body.dish_id,
         quantity=body.quantity,
         max_total=body.max_total,
+        exclude_allergens=body.exclude_allergens,
+        diet=body.diet,
     )
 
 
@@ -52,7 +59,15 @@ def update_cart_item_endpoint(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, Any]:
-    return cart.update_quantity(session, user, dish_id, body.quantity)
+    return cart.update_quantity(
+        session,
+        user,
+        dish_id,
+        body.quantity,
+        max_total=body.max_total,
+        exclude_allergens=body.exclude_allergens,
+        diet=body.diet,
+    )
 
 
 @router.delete("/api/cart/items/{dish_id}")

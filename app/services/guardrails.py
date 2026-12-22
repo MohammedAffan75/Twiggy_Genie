@@ -135,9 +135,11 @@ def find_safe_alternatives(
     profile: Profile,
     effective_allergens: list[str],
     limit: int = 3,
+    diet: str | None = None,
 ) -> list[dict[str, Any]]:
     alternatives: list[dict[str, Any]] = []
     seen_ids: set[str] = {dish.id}
+    eff_diet = effective_diet(profile.diet, diet)
 
     same_rest_dishes = session.exec(
         select(Dish).where(Dish.restaurant_id == dish.restaurant_id)
@@ -145,7 +147,7 @@ def find_safe_alternatives(
     for cand in sorted(same_rest_dishes, key=lambda d: (-d.rating, d.price)):
         if cand.id in seen_ids:
             continue
-        if evaluate_dish_safety(cand, profile.diet, effective_allergens)["allowed"]:
+        if evaluate_dish_safety(cand, eff_diet, effective_allergens)["allowed"]:
             alternatives.append(
                 {
                     "dish_id": cand.id,
@@ -174,7 +176,7 @@ def find_safe_alternatives(
             for cand in sorted(city_dishes, key=lambda d: (-d.rating, d.price)):
                 if cand.id in seen_ids:
                     continue
-                if evaluate_dish_safety(cand, profile.diet, effective_allergens)["allowed"]:
+                if evaluate_dish_safety(cand, eff_diet, effective_allergens)["allowed"]:
                     alternatives.append(
                         {
                             "dish_id": cand.id,
@@ -196,18 +198,22 @@ def assert_dish_safe_for_user(
     *,
     session: Session | None = None,
     exclude_allergens: list[str] | None = None,
+    diet: str | None = None,
 ) -> None:
     eff_allergens = sorted(
         set(profile.allergens) | set(normalize_allergen_words(exclude_allergens))
     )
-    safety = evaluate_dish_safety(dish, profile.diet, eff_allergens)
+    eff_diet = effective_diet(profile.diet, diet)
+    safety = evaluate_dish_safety(dish, eff_diet, eff_allergens)
     if safety["allowed"]:
         return
 
     reasons: list[str] = safety["reasons"]
     alts: list[dict[str, Any]] = []
     if session is not None:
-        alts = find_safe_alternatives(session, dish, profile, eff_allergens, limit=3)
+        alts = find_safe_alternatives(
+            session, dish, profile, eff_allergens, limit=3, diet=eff_diet
+        )
 
     alt_text = ""
     if alts:
@@ -225,7 +231,7 @@ def assert_dish_safe_for_user(
         )
     raise AppError(
         code="DIET_CONFLICT",
-        message=f"{dish.name} ({dish.id}) does not match your {profile.diet} diet",
+        message=f"{dish.name} ({dish.id}) does not match your {eff_diet} diet",
         hint="; ".join(reasons) + alt_text,
         status=422,
     )

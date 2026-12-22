@@ -58,6 +58,7 @@ def get_menu_endpoint(
     diet: str | None = None,
     max_price: int | None = None,
     include_unsafe: bool = False,
+    exclude_allergens: Annotated[list[str] | None, Query()] = None,
 ) -> dict[str, Any]:
     return catalog.get_menu(
         session,
@@ -66,4 +67,5 @@ def get_menu_endpoint(
         diet=diet,
         max_price=max_price,
         include_unsafe=include_unsafe,
+        exclude_allergens=exclude_allergens,
     )

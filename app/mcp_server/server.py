@@ -108,7 +108,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
         name="search_restaurants",
         description=(
             "Search open restaurants and matching safe dishes in the user's city. "
-            "Applies the user's profile diet and allergens automatically unless overridden. "
+            "Applies the user's profile diet and allergens automatically. "
             "Call this first when the user asks for food, cuisine, price, spice, or ETA filters."
         ),
         annotations=ToolAnnotations(read_only_hint=True),
@@ -140,7 +140,10 @@ def _register_tools(mcp_server: MCPServer) -> None:
         ] = None,
         diet: Annotated[
             DietLiteral | None,
-            Field(default=None, description="Optional diet override"),
+            Field(
+                default=None,
+                description="Optional diet filter; may only be stricter than the profile diet",
+            ),
         ] = None,
         max_price: Annotated[
             int | None,
@@ -235,7 +238,10 @@ def _register_tools(mcp_server: MCPServer) -> None:
         ],
         diet: Annotated[
             DietLiteral | None,
-            Field(default=None, description="Optional diet override"),
+            Field(
+                default=None,
+                description="Optional diet filter; may only be stricter than the profile diet",
+            ),
         ] = None,
         max_price: Annotated[
             int | None,
@@ -248,6 +254,13 @@ def _register_tools(mcp_server: MCPServer) -> None:
                 description="Include unsafe dishes in main list with safety flags",
             ),
         ] = False,
+        exclude_allergens: Annotated[
+            list[AllergenLiteral] | None,
+            Field(
+                default=None,
+                description="Extra allergens to exclude in addition to user profile",
+            ),
+        ] = None,
     ) -> GetMenuOut:
         with _db_session() as session:
             user = _require_user(session)
@@ -259,6 +272,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
                     diet=diet,
                     max_price=max_price,
                     include_unsafe=include_unsafe,
+                    exclude_allergens=list(exclude_allergens) if exclude_allergens else None,
                 )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc
@@ -288,12 +302,32 @@ def _register_tools(mcp_server: MCPServer) -> None:
             int | None,
             Field(default=None, ge=1, description="Optional hard cap on cart total in rupees"),
         ] = None,
+        exclude_allergens: Annotated[
+            list[AllergenLiteral] | None,
+            Field(
+                default=None,
+                description="Extra allergens to exclude in addition to user profile",
+            ),
+        ] = None,
+        diet: Annotated[
+            DietLiteral | None,
+            Field(
+                default=None,
+                description="Optional diet filter; may only be stricter than the profile diet",
+            ),
+        ] = None,
     ) -> CartOut:
         with _db_session() as session:
             user = _require_user(session)
             try:
                 res = cart.add_item(
-                    session, user, dish_id=dish_id, quantity=quantity, max_total=max_total
+                    session,
+                    user,
+                    dish_id=dish_id,
+                    quantity=quantity,
+                    max_total=max_total,
+                    exclude_allergens=list(exclude_allergens) if exclude_allergens else None,
+                    diet=diet,
                 )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc
@@ -335,12 +369,32 @@ def _register_tools(mcp_server: MCPServer) -> None:
             int | None,
             Field(default=None, ge=1, description="Optional hard cap on cart total in rupees"),
         ] = None,
+        exclude_allergens: Annotated[
+            list[AllergenLiteral] | None,
+            Field(
+                default=None,
+                description="Extra allergens to exclude in addition to user profile",
+            ),
+        ] = None,
+        diet: Annotated[
+            DietLiteral | None,
+            Field(
+                default=None,
+                description="Optional diet filter; may only be stricter than the profile diet",
+            ),
+        ] = None,
     ) -> CartOut:
         with _db_session() as session:
             user = _require_user(session)
             try:
                 res = cart.update_quantity(
-                    session, user, dish_id=dish_id, quantity=quantity, max_total=max_total
+                    session,
+                    user,
+                    dish_id=dish_id,
+                    quantity=quantity,
+                    max_total=max_total,
+                    exclude_allergens=list(exclude_allergens) if exclude_allergens else None,
+                    diet=diet,
                 )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc

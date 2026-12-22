@@ -12,7 +12,7 @@ from app.services.guardrails import (
     evaluate_dish_safety,
     normalize_allergen_words,
 )
-from app.services.sanitize import sanitize
+from app.services.sanitize import sanitize_description
 
 VALID_SORTS = {"relevance", "eta", "rating", "price"}
 
@@ -195,7 +195,7 @@ def search_restaurants(
                 "open_hours": r.open_hours,
                 "eta": best_dish["eta"],
                 "distance_km": dist_km,
-                "description": sanitize(r.description),
+                "description": sanitize_description(r.description),
                 "matching_dishes": matching_dishes[:5],
                 "_min_price": min_price_dish,
             }
@@ -241,6 +241,7 @@ def get_menu(
     diet: str | None = None,
     max_price: int | None = None,
     include_unsafe: bool = False,
+    exclude_allergens: list[str] | None = None,
 ) -> dict[str, Any]:
     rest = session.get(Restaurant, restaurant_id)
     if rest is None:
@@ -254,6 +255,9 @@ def get_menu(
     profile = get_profile(session, user)
     req_diet = normalize_diet(diet) if diet is not None else None
     eff_diet = effective_diet(profile.diet, req_diet)
+    eff_allergens = sorted(
+        set(profile.allergens) | set(normalize_allergen_words(exclude_allergens))
+    )
     dishes = session.exec(select(Dish).where(Dish.restaurant_id == rest.id)).all()
 
     allowed_dishes: list[dict[str, Any]] = []
@@ -261,7 +265,7 @@ def get_menu(
     for d in dishes:
         if max_price is not None and d.price > max_price:
             continue
-        safety = evaluate_dish_safety(d, eff_diet, list(profile.allergens))
+        safety = evaluate_dish_safety(d, eff_diet, eff_allergens)
         dish_dict = _dish_to_dict(d, rest, profile.lat, profile.lng, safety)
         if safety["allowed"] or include_unsafe:
             allowed_dishes.append(dish_dict)
@@ -283,7 +287,7 @@ def get_menu(
             "is_open_now": hours.is_open_now(rest),
             "distance_km": dist_km,
             "travel_min": travel_min,
-            "description": sanitize(rest.description),
+            "description": sanitize_description(rest.description),
         },
         "dishes": allowed_dishes,
         "excluded": [] if include_unsafe else excluded_dishes,

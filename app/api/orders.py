@@ -17,6 +17,11 @@ router = APIRouter(tags=["orders"])
 class PlaceOrderRequest(BaseModel):
     confirmation_id: str
     high_value_confirmed: bool = False
+    max_total: int | None = None
+
+
+class PreviewOrderRequest(BaseModel):
+    max_total: int | None = None
 
 
 class CancelOrderRequest(BaseModel):
@@ -27,8 +32,10 @@ class CancelOrderRequest(BaseModel):
 def preview_order_endpoint(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
+    body: PreviewOrderRequest | None = None,
 ) -> dict[str, Any]:
-    return confirmation.preview_order(session, user)
+    max_total = body.max_total if body is not None else None
+    return confirmation.preview_order(session, user, max_total=max_total)
 
 
 @router.post("/api/orders", status_code=201)
@@ -42,6 +49,7 @@ def place_order_endpoint(
         user,
         body.confirmation_id,
         high_value_confirmed=body.high_value_confirmed,
+        max_total=body.max_total,
     )
 
 
@@ -50,7 +58,7 @@ def dev_place_order_endpoint(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, Any]:
-    """Temporary dev-only endpoint (disabled in prod) until Phase 5 confirmation flow."""
+    """Temporary helper; never available in prod. Hidden MCP tests must use confirmation_id."""
     if get_settings().ENV == "prod":
         raise AppError(
             code="NOT_FOUND",

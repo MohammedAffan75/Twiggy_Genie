@@ -63,21 +63,9 @@ def normalize_diet(diet: str) -> str:
 
 
 def normalize_allergens(allergens: list[str]) -> list[str]:
-    result: list[str] = []
-    seen: set[str] = set()
-    for raw in allergens:
-        item = raw.strip().lower()
-        if item not in VALID_ALLERGENS:
-            raise AppError(
-                code="INVALID_ALLERGEN",
-                message=f"Unknown allergen: {raw!r}",
-                hint=f"Valid allergens: {', '.join(VALID_ALLERGENS)}",
-                status=422,
-            )
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
+    from app.services.guardrails import normalize_allergen_words
+
+    return normalize_allergen_words(allergens)
 
 
 def validate_budget(budget: int) -> int:

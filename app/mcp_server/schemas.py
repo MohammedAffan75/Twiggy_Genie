@@ -27,6 +27,11 @@ class SafetyOut(BaseModel):
     reasons: list[str]
 
 
+class SanitizedDescriptionOut(BaseModel):
+    text: str
+    flagged: bool
+
+
 class DishOut(BaseModel):
     id: str = Field(examples=["D0001"])
     restaurant_id: str = Field(examples=["R001"])
@@ -53,7 +58,7 @@ class RestaurantOut(BaseModel):
     open_hours: str
     eta: EtaBreakdownOut
     distance_km: float
-    description: str
+    description: SanitizedDescriptionOut
     matching_dishes: list[DishOut]
 
 
@@ -75,7 +80,7 @@ class MenuRestaurantOut(BaseModel):
     is_open_now: bool
     distance_km: float
     travel_min: int
-    description: str
+    description: SanitizedDescriptionOut
 
 
 class GetMenuOut(BaseModel):
