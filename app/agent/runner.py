@@ -1,0 +1,346 @@
+import json
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from openai import AsyncOpenAI
+
+from app.core.config import get_settings
+
+PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "genie_v1.md"
+MAX_TOOL_CALLS_PER_TURN = 10
+_CART_MUTATING_TOOLS = {
+    "add_to_cart",
+    "update_cart_item",
+    "remove_from_cart",
+    "clear_cart",
+    "place_order",
+}
+
+
+def load_system_prompt(profile: dict[str, Any]) -> str:
+    template = PROMPT_PATH.read_text(encoding="utf-8")
+    profile_ctx = (
+        f"- City: {profile.get('city', 'Bengaluru')}\n"
+        f"- Diet: {profile.get('diet', 'veg')}\n"
+        f"- Allergens: {profile.get('allergens', [])}\n"
+        f"- Default budget: Rs {profile.get('default_budget', 500)}"
+    )
+    return template.replace("{profile_context}", profile_ctx)
+
+
+def mcp_tools_to_openai_tools(mcp_tools: list[Any]) -> list[dict[str, Any]]:
+    converted: list[dict[str, Any]] = []
+    for tool in mcp_tools:
+        params = dict(getattr(tool, "input_schema", None) or {"type": "object", "properties": {}})
+        converted.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description or "",
+                    "parameters": params,
+                },
+            }
+        )
+    return converted
+
+
+def _parse_tool_result(result: Any) -> tuple[bool, str, str, dict[str, Any]]:
+    if getattr(result, "is_error", False):
+        raw_text = ""
+        if getattr(result, "content", None):
+            raw_text = getattr(result.content[0], "text", "") or ""
+        try:
+            err = json.loads(raw_text[raw_text.index("{") :]) if "{" in raw_text else {}
+        except (ValueError, json.JSONDecodeError):
+            err = {}
+        code = str(err.get("code", "TOOL_ERROR"))
+        message = str(err.get("message", raw_text or "Tool call failed"))
+        hint = str(err.get("hint", ""))
+        payload = {"ok": False, "code": code, "message": message, "hint": hint}
+        return False, code, message, payload
+
+    structured = getattr(result, "structured_content", None)
+    if isinstance(structured, dict):
+        summary = str(structured.get("summary", "OK"))
+        payload = {"ok": True, **structured}
+        return True, "OK", summary, payload
+
+    raw_text = ""
+    if getattr(result, "content", None):
+        raw_text = getattr(result.content[0], "text", "") or ""
+    return True, "OK", raw_text or "OK", {"ok": True, "text": raw_text}
+
+
+class GenieRunner:
+    def __init__(self) -> None:
+        self._sessions: dict[str, list[dict[str, Any]]] = {}
+
+    def clear_session(self, session_id: str) -> None:
+        self._sessions.pop(session_id, None)
+
+    @asynccontextmanager
+    async def _open_mcp(
+        self,
+        *,
+        bearer_token: str,
+        app: FastAPI | None = None,
+        mcp_url: str = "http://testserver/mcp",
+    ) -> AsyncIterator[ClientSession]:
+        headers = {"Authorization": f"Bearer {bearer_token}"}
+        if app is not None:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver", headers=headers
+            ) as http_client:
+                async with streamable_http_client(
+                    mcp_url, http_client=http_client  # type: ignore[arg-type]
+                ) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as mcp_sess:
+                        await mcp_sess.initialize()
+                        yield mcp_sess
+        else:
+            async with httpx.AsyncClient(headers=headers) as http_client:
+                async with streamable_http_client(
+                    mcp_url, http_client=http_client  # type: ignore[arg-type]
+                ) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as mcp_sess:
+                        await mcp_sess.initialize()
+                        yield mcp_sess
+
+    def _write_trace(self, trace: dict[str, Any]) -> None:
+        settings = get_settings()
+        path = Path(settings.GENIE_TRACE_PATH)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(trace, ensure_ascii=False) + "\n")
+
+    async def run_turn(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        bearer_token: str,
+        user_message: str,
+        app: FastAPI | None = None,
+        llm_client: Any = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        settings = get_settings()
+        t0 = time.perf_counter()
+
+        if llm_client is None:
+            if not settings.LLM_API_KEY:
+                yield {
+                    "event": "error",
+                    "data": {
+                        "code": "LLM_NOT_CONFIGURED",
+                        "message": "LLM_API_KEY is not configured",
+                        "hint": "Set LLM_API_KEY in your environment.",
+                    },
+                }
+                return
+            llm_client = AsyncOpenAI(
+                base_url=settings.LLM_BASE_URL,
+                api_key=settings.LLM_API_KEY,
+            )
+
+        history = self._sessions.setdefault(session_id, [])
+        history.append({"role": "user", "content": user_message})
+        if len(history) > 24:
+            history[:] = history[-24:]
+
+        tool_traces: list[dict[str, Any]] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        final_reply_parts: list[str] = []
+
+        async with self._open_mcp(bearer_token=bearer_token, app=app) as mcp_sess:
+            tools_res = await mcp_sess.list_tools()
+            openai_tools = mcp_tools_to_openai_tools(list(tools_res.tools))
+
+            prof_res = await mcp_sess.call_tool("get_profile", {})
+            _, _, _, prof_payload = _parse_tool_result(prof_res)
+
+            cart_res = await mcp_sess.call_tool("view_cart", {})
+            _, _, _, cart_payload = _parse_tool_result(cart_res)
+
+            system_prompt = load_system_prompt(prof_payload)
+            cart_ctx = (
+                "Current cart state (freshly read via view_cart): "
+                + json.dumps(
+                    {
+                        "restaurant": cart_payload.get("restaurant"),
+                        "items": cart_payload.get("items", []),
+                        "total": cart_payload.get("total", 0),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            messages: list[dict[str, Any]] = [
+                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": cart_ctx},
+                *history,
+            ]
+
+            tool_calls_used = 0
+            while True:
+                stream = await llm_client.chat.completions.create(
+                    model=settings.LLM_MODEL,
+                    messages=messages,
+                    tools=openai_tools,
+                    temperature=0,
+                    max_tokens=settings.LLM_MAX_TOKENS,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                )
+
+                assistant_text_chunks: list[str] = []
+                tool_calls_acc: dict[int, dict[str, Any]] = {}
+
+                async for chunk in stream:
+                    usage = getattr(chunk, "usage", None)
+                    if usage is not None:
+                        prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+                        completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = choices[0].delta
+
+                    content_delta = getattr(delta, "content", None)
+                    if content_delta:
+                        assistant_text_chunks.append(content_delta)
+                        yield {"event": "token", "data": {"delta": content_delta}}
+
+                    tc_deltas = getattr(delta, "tool_calls", None) or []
+                    for tc in tc_deltas:
+                        idx = int(getattr(tc, "index", 0))
+                        entry = tool_calls_acc.setdefault(
+                            idx,
+                            {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            },
+                        )
+                        if getattr(tc, "id", None):
+                            entry["id"] = tc.id
+                        fn = getattr(tc, "function", None)
+                        if fn is not None:
+                            if getattr(fn, "name", None):
+                                entry["function"]["name"] += fn.name
+                            if getattr(fn, "arguments", None):
+                                entry["function"]["arguments"] += fn.arguments
+
+                assistant_text = "".join(assistant_text_chunks)
+                ordered_tcs = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
+
+                if not ordered_tcs:
+                    if assistant_text:
+                        final_reply_parts.append(assistant_text)
+                        history.append({"role": "assistant", "content": assistant_text})
+                    break
+
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": assistant_text or None,
+                        "tool_calls": ordered_tcs,
+                    }
+                )
+                history.append(
+                    {
+                        "role": "assistant",
+                        "content": assistant_text or None,
+                        "tool_calls": ordered_tcs,
+                    }
+                )
+
+                for tc_item in ordered_tcs:
+                    if tool_calls_used >= MAX_TOOL_CALLS_PER_TURN:
+                        limit_err = {
+                            "ok": False,
+                            "code": "TOOL_CALL_LIMIT",
+                            "message": f"Reached max {MAX_TOOL_CALLS_PER_TURN} tool calls per turn",
+                            "hint": "Summarize current progress and ask the user how to proceed.",
+                        }
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc_item["id"],
+                                "content": json.dumps(limit_err),
+                            }
+                        )
+                        continue
+
+                    tool_calls_used += 1
+                    fn_name = tc_item["function"]["name"]
+                    raw_args = tc_item["function"]["arguments"] or "{}"
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except json.JSONDecodeError:
+                        parsed_args = {}
+
+                    yield {"event": "tool_call", "data": {"name": fn_name, "args": parsed_args}}
+                    mcp_res = await mcp_sess.call_tool(fn_name, parsed_args)
+                    ok, code, summary, payload = _parse_tool_result(mcp_res)
+                    yield {
+                        "event": "tool_result",
+                        "data": {"name": fn_name, "ok": ok, "code": code, "summary": summary},
+                    }
+                    tool_traces.append(
+                        {"name": fn_name, "args": parsed_args, "ok": ok, "code": code}
+                    )
+
+                    tool_msg = {
+                        "role": "tool",
+                        "tool_call_id": tc_item["id"],
+                        "content": json.dumps(payload, ensure_ascii=False),
+                    }
+                    messages.append(tool_msg)
+                    history.append(tool_msg)
+
+                    if fn_name in _CART_MUTATING_TOOLS and ok:
+                        fresh_cart = await mcp_sess.call_tool("view_cart", {})
+                        _, _, _, fresh_cart_payload = _parse_tool_result(fresh_cart)
+                        yield {"event": "cart_updated", "data": {"cart": fresh_cart_payload}}
+
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        cost_usd = round(
+            (prompt_tokens / 1_000_000.0) * settings.LLM_PRICE_IN_PER_M
+            + (completion_tokens / 1_000_000.0) * settings.LLM_PRICE_OUT_PER_M,
+            6,
+        )
+        usage_info = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "cost_usd": cost_usd,
+            "latency_ms": latency_ms,
+            "tool_calls": len(tool_traces),
+        }
+
+        self._write_trace(
+            {
+                "timestamp": datetime.now(UTC).isoformat(),
+                "session_id": session_id,
+                "user_id": user_id,
+                "user_msg": user_message,
+                "tool_calls": tool_traces,
+                "reply": "".join(final_reply_parts),
+                **usage_info,
+            }
+        )
+
+        yield {"event": "done", "data": {"session_id": session_id, "usage": usage_info}}
+
+
+genie_runner = GenieRunner()

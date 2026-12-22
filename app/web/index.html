@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy Genie — AI Food Ordering</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">T</span>
+      <div>
+        <h1>Twiggy Genie</h1>
+        <small id="user-badge">Not signed in</small>
+      </div>
+    </div>
+    <nav id="nav-tabs" class="nav-tabs hidden">
+      <button data-tab="chat" class="tab active">Chat</button>
+      <button data-tab="profile" class="tab">Profile</button>
+      <button data-tab="tokens" class="tab">MCP Tokens</button>
+      <button id="logout-btn" class="btn-ghost">Logout</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- AUTH VIEW -->
+    <section id="auth-view" class="card auth-card">
+      <div class="auth-tabs">
+        <button id="show-login" class="tab active">Log in</button>
+        <button id="show-signup" class="tab">Sign up</button>
+      </div>
+
+      <form id="login-form" class="form">
+        <label>Email <input type="email" id="login-email" required /></label>
+        <label>Password <input type="password" id="login-password" required /></label>
+        <button type="submit" class="btn-primary">Log in</button>
+      </form>
+
+      <form id="signup-form" class="form hidden">
+        <label>Name <input type="text" id="signup-name" value="Guest" required /></label>
+        <label>Email <input type="email" id="signup-email" required /></label>
+        <label>Password <input type="password" id="signup-password" minlength="6" required /></label>
+        <label>City
+          <select id="signup-city">
+            <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+            <option>Hyderabad</option><option>Chennai</option><option>Pune</option>
+          </select>
+        </label>
+        <label>Diet
+          <select id="signup-diet">
+            <option value="veg">Veg</option><option value="eggetarian">Eggetarian</option>
+            <option value="jain">Jain</option><option value="nonveg">Non-veg</option>
+          </select>
+        </label>
+        <label>Default Budget (Rs) <input type="number" id="signup-budget" value="500" min="1" /></label>
+        <button type="submit" class="btn-primary">Create Account</button>
+      </form>
+
+      <div class="demo-box">
+        <h3>Quick Test Logins</h3>
+        <p class="muted">Seeded demo accounts (password: <code>twiggy-demo-123</code>)</p>
+        <div class="demo-list">
+          <button type="button" class="demo-btn" data-email="veg.peanut@twiggy.local">
+            Bengaluru · Veg · No Peanut
+          </button>
+          <button type="button" class="demo-btn" data-email="jain.gluten@twiggy.local">
+            Mumbai · Jain · No Gluten
+          </button>
+          <button type="button" class="demo-btn" data-email="nonveg.shellfish@twiggy.local">
+            Chennai · Non-veg · No Shellfish
+          </button>
+        </div>
+      </div>
+      <p id="auth-error" class="error hidden"></p>
+    </section>
+
+    <!-- CHAT VIEW -->
+    <section id="chat-view" class="chat-layout hidden">
+      <div class="card chat-main">
+        <div id="messages" class="messages">
+          <div class="msg assistant">
+            <div class="bubble">Hi! I'm Genie. Tell me what you're craving, your budget, or spice preference.</div>
+          </div>
+        </div>
+        <form id="chat-form" class="chat-input-row">
+          <input id="chat-input" type="text" placeholder="e.g. order something spicy under 300 in 30 min..." autocomplete="off" required />
+          <button type="submit" id="send-btn" class="btn-primary">Send</button>
+        </form>
+      </div>
+
+      <aside class="sidebar">
+        <div class="card panel">
+          <div class="panel-head">
+            <h3>Live Cart</h3>
+            <button id="clear-cart-btn" class="btn-ghost small">Clear</button>
+          </div>
+          <div id="cart-body" class="muted">Cart is empty.</div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-head">
+            <h3>Latest Order</h3>
+            <button id="refresh-order-btn" class="btn-ghost small">Refresh</button>
+          </div>
+          <div id="order-body" class="muted">No active order yet.</div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- PROFILE VIEW -->
+    <section id="profile-view" class="card hidden">
+      <h2>Your Profile</h2>
+      <form id="profile-form" class="form">
+        <label>Name <input type="text" id="prof-name" required /></label>
+        <label>Delivery Address <input type="text" id="prof-address" required /></label>
+        <label>City
+          <select id="prof-city">
+            <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+            <option>Hyderabad</option><option>Chennai</option><option>Pune</option>
+          </select>
+        </label>
+        <label>Diet
+          <select id="prof-diet">
+            <option value="veg">Veg</option><option value="eggetarian">Eggetarian</option>
+            <option value="jain">Jain</option><option value="nonveg">Non-veg</option>
+          </select>
+        </label>
+        <fieldset class="allergen-grid">
+          <legend>Allergens</legend>
+          <label><input type="checkbox" name="allergen" value="dairy" /> Dairy</label>
+          <label><input type="checkbox" name="allergen" value="egg" /> Egg</label>
+          <label><input type="checkbox" name="allergen" value="gluten" /> Gluten</label>
+          <label><input type="checkbox" name="allergen" value="peanut" /> Peanut</label>
+          <label><input type="checkbox" name="allergen" value="shellfish" /> Shellfish</label>
+          <label><input type="checkbox" name="allergen" value="soy" /> Soy</label>
+          <label><input type="checkbox" name="allergen" value="tree_nut" /> Tree Nut</label>
+        </fieldset>
+        <label>Default Budget (Rs) <input type="number" id="prof-budget" min="1" required /></label>
+        <button type="submit" class="btn-primary">Save Profile</button>
+      </form>
+      <p id="profile-msg" class="muted"></p>
+    </section>
+
+    <!-- MCP TOKENS VIEW -->
+    <section id="tokens-view" class="card hidden">
+      <h2>MCP Bearer Tokens</h2>
+      <p class="muted">Create a personal token to connect Cursor, Claude Desktop, or MCP Inspector to <code>/mcp</code>.</p>
+      <form id="token-form" class="inline-form">
+        <input type="text" id="token-name" placeholder="Client name (e.g. Cursor)" value="Cursor" required />
+        <button type="submit" class="btn-primary">Create Token</button>
+      </form>
+      <div id="new-token-box" class="token-reveal hidden"></div>
+      <div id="tokens-list" class="tokens-list"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

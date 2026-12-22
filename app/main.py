@@ -1,8 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlmodel import Session
 
@@ -10,6 +13,7 @@ from app.api.auth import router as auth_router
 from app.api.cart import router as cart_router
 from app.api.catalog import router as catalog_router
 from app.api.eval import router as eval_router
+from app.api.genie import router as genie_router
 from app.api.orders import router as orders_router
 from app.api.profile import router as profile_router
 from app.core.config import get_settings
@@ -35,6 +39,15 @@ def create_app() -> FastAPI:
     application.include_router(catalog_router)
     application.include_router(cart_router)
     application.include_router(orders_router)
+    application.include_router(genie_router)
+
+    web_dir = Path(__file__).resolve().parent / "web"
+
+    @application.get("/", include_in_schema=False)
+    def index_page() -> FileResponse:
+        return FileResponse(web_dir / "index.html")
+
+    application.mount("/static", StaticFiles(directory=web_dir), name="static")
 
     @application.get("/health")
     def health() -> dict[str, str]:

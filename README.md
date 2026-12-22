@@ -87,10 +87,10 @@ See [.env.example](.env.example) for all configuration keys (`DATABASE_URL`, `SE
 | M1 Auth and profile | Done | Signup, login, logout, profile, MCP tokens, `/api/eval/token`, seeding |
 | M2 Commerce API | Done | Catalog search, menu safety, ETA, open-hours, cart, order simulator |
 | M3 MCP server | Done | Streamable HTTP `/mcp`, `MCPServer` + `TokenVerifier`, 12 typed tools, confirmation flow |
-| M4 Genie agent | Planned | Multi-turn NL ordering, clarifying questions, preview-before-order |
+| M4 Genie agent | Done | `app/agent/runner.py` (MCP client + streaming OpenAI loop), `genie_v1.md`, JSONL traces |
 | M5 Guardrails in code | Done | Allergen synonyms + name check, stricter-only diet, budget, `> ₹2,000`, `sanitize_description` |
 | M6 Evals | Planned | End-to-end runner for `intents.json` |
-| G1 Streaming + tool trace | Planned | SSE chat with visible tool calls |
+| G1 Streaming + tool trace | Done | `POST /api/genie/chat` SSE + vanilla JS web UI at `/` |
 | G2 Preference memory | Planned | Past-order suggestions |
 | G3 Live order tracking | Planned | SSE status updates pushed to UI |
 | Bonus | Planned | TBD |
@@ -114,6 +114,7 @@ uv run mypy app
 | 2026-12-22 | Phase 2 (M2 Commerce) | Antigravity | `hours`, `eta`, `guardrails`, `catalog`, `cart`, `simulator`, `orders` services, REST routes, M2 unit/integration tests | Verified Intent 1 filter results, midnight hours, cart mismatch, and lazy simulator | None |
 | 2026-12-22 | Phase 3 (M3 MCP + Confirm) | Antigravity | `confirmation.py`, `app/mcp_server/` (`MCPServer`, `TokenVerifier`, 12 typed tools, annotations), `/mcp` mount, MCP HTTP tests | Checked `mcp 2.4.0` v2 API (`MCPServer` vs `FastMCP`), stateless HTTP + lifespan session manager | None |
 | 2026-12-22 | Phase 4 (M5 Guardrails) | Antigravity | `guardrails.py` (allergen synonyms, name check, 3 safe alternatives, stricter-only diet, `BUDGET_EXCEEDED`), `sanitize.py` (`sanitize_description`), `tests/guardrails/test_guardrails.py` | Verified all 3 injection families and 13+ MCP guardrail scenarios | None |
+| 2026-12-22 | Phase 5 (M4 + G1 Genie & Web) | Antigravity | `app/agent/prompts/genie_v1.md`, `app/agent/runner.py` (MCP client + streaming loop + JSONL traces), `app/api/genie.py` (SSE + 20/min rate limit), `app/web/` UI, `tests/agent/test_genie_runner.py` | Verified offline scripted-LLM tests (`>2000` two-yes gate, allergen recovery, empty-cart question, rate limit) | None |
 
 ## Known limitations
 - Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).

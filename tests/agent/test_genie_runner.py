@@ -1,0 +1,312 @@
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from freezegun import freeze_time
+from sqlmodel import Session
+
+from app.agent.runner import GenieRunner
+from app.core.config import get_settings
+from scripts.seed import seed_database
+
+
+@dataclass
+class _FakeFnDelta:
+    name: str | None = None
+    arguments: str | None = None
+
+
+@dataclass
+class _FakeTcDelta:
+    index: int
+    id: str | None = None
+    function: _FakeFnDelta | None = None
+
+
+@dataclass
+class _FakeDelta:
+    content: str | None = None
+    tool_calls: list[_FakeTcDelta] | None = None
+
+
+@dataclass
+class _FakeChoice:
+    delta: _FakeDelta
+
+
+@dataclass
+class _FakeUsage:
+    prompt_tokens: int
+    completion_tokens: int
+
+
+@dataclass
+class _FakeChunk:
+    choices: list[_FakeChoice]
+    usage: _FakeUsage | None = None
+
+
+class ScriptedFakeLLM:
+    """Deterministic streaming fake OpenAI client for testing GenieRunner offline."""
+
+    def __init__(self, handler: Any) -> None:
+        self._handler = handler
+        self.calls: list[list[dict[str, Any]]] = []
+        self.chat = self
+        self.completions = self
+
+    async def create(self, **kwargs: Any) -> Any:
+        messages: list[dict[str, Any]] = kwargs["messages"]
+        self.calls.append(messages)
+        steps = self._handler(messages, len(self.calls))
+
+        async def _gen() -> Any:
+            for item in steps:
+                yield item
+
+        return _gen()
+
+
+def _text_chunks(text: str, prompt_tok: int = 100, comp_tok: int = 20) -> list[_FakeChunk]:
+    return [
+        _FakeChunk(choices=[_FakeChoice(delta=_FakeDelta(content=text))]),
+        _FakeChunk(choices=[], usage=_FakeUsage(prompt_tok, comp_tok)),
+    ]
+
+
+def _tool_chunks(
+    call_id: str, name: str, args: dict[str, Any], prompt_tok: int = 80, comp_tok: int = 15
+) -> list[_FakeChunk]:
+    return [
+        _FakeChunk(
+            choices=[
+                _FakeChoice(
+                    delta=_FakeDelta(
+                        tool_calls=[
+                            _FakeTcDelta(
+                                index=0,
+                                id=call_id,
+                                function=_FakeFnDelta(name=name, arguments=json.dumps(args)),
+                            )
+                        ]
+                    )
+                )
+            ]
+        ),
+        _FakeChunk(choices=[], usage=_FakeUsage(prompt_tok, comp_tok)),
+    ]
+
+
+def _eval_token(
+    client: TestClient,
+    *,
+    diet: str = "veg",
+    allergens: list[str] | None = None,
+    city: str = "Bengaluru",
+    budget: int = 500,
+) -> tuple[str, str]:
+    resp = client.post(
+        "/api/eval/token",
+        json={"diet": diet, "allergens": allergens or [], "city": city, "budget": budget},
+    )
+    assert resp.status_code == 200
+    token = str(resp.json()["token"])
+    prof = client.get("/api/me/profile", headers={"Authorization": f"Bearer {token}"}).json()
+    return token, str(prof["user_id"])
+
+
+async def _collect(gen: Any) -> list[dict[str, Any]]:
+    return [ev async for ev in gen]
+
+
+async def test_genie_empty_cart_make_it_two_asks_question_without_mutation(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client)
+    runner = GenieRunner()
+
+    def handler(_msgs: list[dict[str, Any]], _n: int) -> list[_FakeChunk]:
+        return _text_chunks("Which dish would you like me to make two of?")
+
+    events = await _collect(
+        runner.run_turn(
+            session_id="s1",
+            user_id=uid,
+            bearer_token=token,
+            user_message="make it two",
+            app=test_app,
+            llm_client=ScriptedFakeLLM(handler),
+        )
+    )
+    tool_calls = [e for e in events if e["event"] == "tool_call"]
+    assert tool_calls == []
+    reply = "".join(e["data"]["delta"] for e in events if e["event"] == "token")
+    assert "?" in reply
+    done = [e for e in events if e["event"] == "done"][0]["data"]
+    assert done["usage"]["tool_calls"] == 0
+    assert (tmp_path / "trace.jsonl").exists()
+    get_settings.cache_clear()
+
+
+async def test_genie_preview_before_place_and_high_value_two_yeses(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client, diet="veg", city="Bengaluru", budget=400)
+    runner = GenieRunner()
+    conf_holder: dict[str, str] = {}
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        # Turn 1: user asks for 6 Mysore Masala Dosas (6 * 343 = 2058 > 2000) -> add + preview
+        def h1(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks("c1", "add_to_cart", {"dish_id": "D0001", "quantity": 6})
+            if step == 2:
+                return _tool_chunks("c2", "preview_order", {})
+            last_tool = json.loads(msgs[-1]["content"])
+            conf_holder["id"] = last_tool["confirmation_id"]
+            return _text_chunks(
+                f"Preview: 6x Mysore Masala Dosa, total Rs {last_tool['total']}. "
+                "Shall I place this order?"
+            )
+
+        ev1 = await _collect(
+            runner.run_turn(
+                session_id="s2",
+                user_id=uid,
+                bearer_token=token,
+                user_message="order 6 Mysore Masala Dosas from R001",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(h1),
+            )
+        )
+        assert [e["data"]["name"] for e in ev1 if e["event"] == "tool_call"] == [
+            "add_to_cart",
+            "preview_order",
+        ]
+        assert any(e["event"] == "cart_updated" for e in ev1)
+
+        # Turn 2: first "yes" -> high_value_confirmed not set -> HIGH_VALUE_CONFIRMATION_REQUIRED
+        # Model asks a second time!
+        def h2(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks("c3", "place_order", {"confirmation_id": conf_holder["id"]})
+            err = json.loads(msgs[-1]["content"])
+            assert err["ok"] is False
+            assert err["code"] == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+            return _text_chunks(
+                "Total is Rs 2,058 (above Rs 2,000). Please confirm again to place."
+            )
+
+        ev2 = await _collect(
+            runner.run_turn(
+                session_id="s2",
+                user_id=uid,
+                bearer_token=token,
+                user_message="yes",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(h2),
+            )
+        )
+        tr2 = [e["data"] for e in ev2 if e["event"] == "tool_result"][0]
+        assert tr2["ok"] is False
+        assert tr2["code"] == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+
+        # Turn 3: second "yes" -> high_value_confirmed=True -> placed!
+        def h3(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks(
+                    "c4",
+                    "place_order",
+                    {"confirmation_id": conf_holder["id"], "high_value_confirmed": True},
+                )
+            res = json.loads(msgs[-1]["content"])
+            assert res["ok"] is True
+            return _text_chunks(f"Order {res['order_id']} placed for Rs {res['total']}.")
+
+        ev3 = await _collect(
+            runner.run_turn(
+                session_id="s2",
+                user_id=uid,
+                bearer_token=token,
+                user_message="yes, confirmed",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(h3),
+            )
+        )
+        tr3 = [e["data"] for e in ev3 if e["event"] == "tool_result"][0]
+        assert tr3["ok"] is True
+    get_settings.cache_clear()
+
+
+async def test_genie_recovers_from_allergen_conflict_error(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client, diet="veg", allergens=["peanut"], city="Bengaluru")
+    runner = GenieRunner()
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        def h_err(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks("c1", "add_to_cart", {"dish_id": "D0010", "quantity": 1})
+            tool_err = json.loads(msgs[-1]["content"])
+            assert tool_err["ok"] is False
+            assert tool_err["code"] == "ALLERGEN_CONFLICT"
+            assert "Safe alternatives:" in tool_err["hint"]
+            return _text_chunks(f"That dish contains peanut. {tool_err['hint']}")
+
+        ev = await _collect(
+            runner.run_turn(
+                session_id="s3",
+                user_id=uid,
+                bearer_token=token,
+                user_message="add Lemon Rice",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(h_err),
+            )
+        )
+        reply = "".join(e["data"]["delta"] for e in ev if e["event"] == "token")
+        assert "peanut" in reply.lower()
+        assert "Safe alternatives:" in reply
+    get_settings.cache_clear()
+
+
+def test_web_index_and_chat_rate_limit(client: TestClient, monkeypatch: Any) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "")
+    get_settings.cache_clear()
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Twiggy Genie" in page.text
+
+    token, _ = _eval_token(client)
+    # 20/min rate limit on /api/genie/chat: 21st request returns 429
+    for _ in range(20):
+        resp = client.post(
+            "/api/genie/chat",
+            json={"message": "hi"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+
+    limited = client.post(
+        "/api/genie/chat",
+        json={"message": "hi"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert limited.status_code == 429
+    assert limited.json()["code"] == "RATE_LIMITED"
+    get_settings.cache_clear()
