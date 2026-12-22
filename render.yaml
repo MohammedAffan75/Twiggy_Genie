@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: prod
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.openai.com/v1
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_PRICE_IN_PER_M
+        value: "0.15"
+      - key: LLM_PRICE_OUT_PER_M
+        value: "0.60"
+      - key: TIMEZONE
+        value: Asia/Kolkata
+      - key: ETA_SPEED_KMPH
+        value: "25"
+      - key: ETA_HANDOVER_MIN
+        value: "0"
+      - key: SIM_SPEED
+        value: "1"
+      - key: HIGH_VALUE_THRESHOLD
+        value: "2000"
+      - key: CONFIRMATION_TTL_MIN
+        value: "10"
+      - key: TOKEN_EXPIRES_AT
+        value: "2027-02-15"

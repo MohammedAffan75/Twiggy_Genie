@@ -1,0 +1,70 @@
+# Twiggy Genie
+
+## What it is
+Twiggy Genie is a food-delivery commerce backend, remote Streamable HTTP MCP server (`/mcp`), and AI ordering agent ("Genie") built with FastAPI, SQLModel, and the official Python MCP SDK. It serves 120 restaurants and 3,000 dishes across 6 Indian cities with code-enforced dietary, allergen, closed-restaurant, confirmation, and prompt-injection guardrails.
+
+## Live demo
+- **URL**: *Pending deployment on Render*
+- **Health check**: `<live-url>/health`
+
+## Get a test token
+```bash
+curl -X POST http://localhost:8000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+Returns `{"token": "..."}` usable as `Authorization: Bearer <token>` for `/mcp` and REST endpoints.
+
+## Test logins
+*To be populated after Phase 1 (M1) seed/demo accounts are added.*
+
+## Local setup
+```bash
+cp .env.example .env
+uv sync --dev
+uv run alembic upgrade head
+uv run python -m scripts.seed --if-empty
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+## Environment variables (.env.example)
+See [.env.example](.env.example) for all configuration keys (`DATABASE_URL`, `SECRET_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_PRICE_IN_PER_M`, `LLM_PRICE_OUT_PER_M`, `TIMEZONE`, `ETA_SPEED_KMPH`, `ETA_HANDOVER_MIN`, `FROZEN_NOW`, `SIM_SPEED`, `HIGH_VALUE_THRESHOLD`, `CONFIRMATION_TTL_MIN`, `TOKEN_EXPIRES_AT`, `ENV`, `GIT_SHA`).
+
+## Connect an MCP client
+Point any Streamable HTTP MCP client (MCP Inspector, Claude Desktop, Cursor) to:
+- **Endpoint**: `<base-url>/mcp`
+- **Header**: `Authorization: Bearer <token>`
+
+## Feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| M1 Auth and profile | Planned | Signup, login, logout, profile, `/api/eval/token` |
+| M2 Commerce API | Planned | Catalog, ETA, open-hours, cart, order lifecycle simulator |
+| M3 MCP server | Planned | Streamable HTTP `/mcp` with 8 typed tools |
+| M4 Genie agent | Planned | Multi-turn NL ordering, clarifying questions, preview-before-order |
+| M5 Guardrails in code | Planned | Allergen, diet, closed restaurant, `> ₹2,000` re-confirm, injection immunity |
+| M6 Evals | Planned | End-to-end runner for `intents.json` |
+| G1 Streaming + tool trace | Planned | SSE chat with visible tool calls |
+| G2 Preference memory | Planned | Past-order suggestions |
+| G3 Live order tracking | Planned | SSE status updates pushed to UI |
+| Bonus | Planned | TBD |
+
+## Evals
+*Eval results across `data/twiggy_genie_v1/intents.json` will be recorded here in Phase 8 (M6).*
+
+## Running tests
+```bash
+uv run pytest -q
+uv run ruff check .
+uv run mypy app
+```
+
+## AI usage log
+
+| Date | Phase | Tool | What the AI generated | What I reviewed or changed by hand | Issues found |
+|---|---|---|---|---|---|
+| 2026-12-22 | Phase 0 (Skeleton) | Antigravity | `PLAN.md`, `pyproject.toml`, `app/` skeleton, Alembic setup, `tests/`, CI, `Dockerfile`, `render.yaml`, `README.md` | Verified contract schemas, dataset IDs, and health/config behavior | None |
+
+## Known limitations
+- Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).
