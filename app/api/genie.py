@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app.agent.runner import genie_runner
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import get_current_user, rate_limiter
 from app.models.user import User
@@ -46,14 +47,27 @@ async def genie_chat(
     raw_token = credentials.credentials
 
     async def event_stream() -> AsyncIterator[str]:
-        async for ev in genie_runner.run_turn(
-            session_id=session_id,
-            user_id=user.id,
-            bearer_token=raw_token,
-            user_message=body.message,
-            app=request.app,
-        ):
-            yield _format_sse(str(ev["event"]), dict(ev["data"]))
+        try:
+            async for ev in genie_runner.run_turn(
+                session_id=session_id,
+                user_id=user.id,
+                bearer_token=raw_token,
+                user_message=body.message,
+                app=request.app,
+            ):
+                yield _format_sse(str(ev["event"]), dict(ev["data"]))
+        except Exception as exc:
+            settings = get_settings()
+            yield _format_sse(
+                "error",
+                {
+                    "code": "LLM_ERROR",
+                    "message": (
+                        f"{exc} (base_url={settings.LLM_BASE_URL}, model={settings.LLM_MODEL})"
+                    ),
+                    "hint": "Check LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY configuration.",
+                },
+            )
 
     return StreamingResponse(
         event_stream(),
