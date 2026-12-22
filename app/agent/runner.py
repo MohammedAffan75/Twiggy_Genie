@@ -224,9 +224,21 @@ class GenieRunner:
                         yield {"event": "token", "data": {"delta": content_delta}}
 
                     tc_deltas = getattr(delta, "tool_calls", None) or []
-                    for fallback_idx, tc in enumerate(tc_deltas):
+                    for tc in tc_deltas:
                         raw_idx = getattr(tc, "index", None)
-                        idx = int(raw_idx) if raw_idx is not None else fallback_idx
+                        tc_id = getattr(tc, "id", None)
+                        fn = getattr(tc, "function", None)
+                        fn_name = getattr(fn, "name", None) if fn is not None else None
+
+                        if raw_idx is not None:
+                            idx = int(raw_idx)
+                        elif tc_id and any(v["id"] == tc_id for v in tool_calls_acc.values()):
+                            idx = next(k for k, v in tool_calls_acc.items() if v["id"] == tc_id)
+                        elif fn_name:
+                            idx = max(tool_calls_acc.keys(), default=-1) + 1
+                        else:
+                            idx = max(tool_calls_acc.keys(), default=0)
+
                         entry = tool_calls_acc.setdefault(
                             idx,
                             {
@@ -235,12 +247,11 @@ class GenieRunner:
                                 "function": {"name": "", "arguments": ""},
                             },
                         )
-                        if getattr(tc, "id", None):
-                            entry["id"] = tc.id
-                        fn = getattr(tc, "function", None)
+                        if tc_id:
+                            entry["id"] = tc_id
                         if fn is not None:
-                            if getattr(fn, "name", None):
-                                entry["function"]["name"] += fn.name
+                            if fn_name:
+                                entry["function"]["name"] += fn_name
                             if getattr(fn, "arguments", None):
                                 entry["function"]["arguments"] += fn.arguments
 

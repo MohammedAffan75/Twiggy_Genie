@@ -21,7 +21,7 @@ class _FakeFnDelta:
 
 @dataclass
 class _FakeTcDelta:
-    index: int
+    index: int | None
     id: str | None = None
     function: _FakeFnDelta | None = None
 
@@ -309,4 +309,72 @@ def test_web_index_and_chat_rate_limit(client: TestClient, monkeypatch: Any) -> 
     )
     assert limited.status_code == 429
     assert limited.json()["code"] == "RATE_LIMITED"
+    get_settings.cache_clear()
+
+
+async def test_genie_handles_parallel_tool_calls_with_none_index(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client)
+    runner = GenieRunner()
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        def handler(_msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                # Two tool calls in separate chunks, both with index=None (Gemini behavior)
+                return [
+                    _FakeChunk(
+                        choices=[
+                            _FakeChoice(
+                                delta=_FakeDelta(
+                                    tool_calls=[
+                                        _FakeTcDelta(
+                                            index=None,
+                                            id="call_a",
+                                            function=_FakeFnDelta(
+                                                name="get_profile", arguments="{}"
+                                            ),
+                                        )
+                                    ]
+                                )
+                            )
+                        ]
+                    ),
+                    _FakeChunk(
+                        choices=[
+                            _FakeChoice(
+                                delta=_FakeDelta(
+                                    tool_calls=[
+                                        _FakeTcDelta(
+                                            index=None,
+                                            id="call_b",
+                                            function=_FakeFnDelta(
+                                                name="view_cart", arguments="{}"
+                                            ),
+                                        )
+                                    ]
+                                )
+                            )
+                        ]
+                    ),
+                    _FakeChunk(choices=[], usage=_FakeUsage(50, 10)),
+                ]
+            return _text_chunks("Checked your profile and cart.")
+
+        ev = await _collect(
+            runner.run_turn(
+                session_id="s_none_idx",
+                user_id=uid,
+                bearer_token=token,
+                user_message="check profile and cart",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(handler),
+            )
+        )
+        called = [e["data"]["name"] for e in ev if e["event"] == "tool_call"]
+        assert called == ["get_profile", "view_cart"]
     get_settings.cache_clear()
