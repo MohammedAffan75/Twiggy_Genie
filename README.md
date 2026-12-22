@@ -16,7 +16,12 @@ curl -X POST http://localhost:8000/api/eval/token \
 Returns `{"token": "..."}` usable as `Authorization: Bearer <token>` for `/mcp` and REST endpoints.
 
 ## Test logins
-*To be populated after Phase 1 (M1) seed/demo accounts are added.*
+Seeded by `python -m scripts.seed` (password from `SEED_DEMO_PASSWORD`, default `twiggy-demo-123` in `.env.example`):
+- `veg.peanut@twiggy.local` — `veg`, allergens `["peanut"]`, `Bengaluru`
+- `jain.gluten@twiggy.local` — `jain`, allergens `["gluten"]`, `Mumbai`
+- `nonveg.shellfish@twiggy.local` — `nonveg`, allergens `["shellfish"]`, `Chennai`
+
+Rate limits: `POST /api/auth/login` is limited to 5 req/min per IP; `POST /api/eval/token` is limited to 60 req/min per IP.
 
 ## Local setup
 ```bash
@@ -39,7 +44,7 @@ Point any Streamable HTTP MCP client (MCP Inspector, Claude Desktop, Cursor) to:
 
 | Feature | Status | Notes |
 |---|---|---|
-| M1 Auth and profile | Planned | Signup, login, logout, profile, `/api/eval/token` |
+| M1 Auth and profile | Done | Signup, login, logout, profile, MCP tokens, `/api/eval/token`, seeding |
 | M2 Commerce API | Planned | Catalog, ETA, open-hours, cart, order lifecycle simulator |
 | M3 MCP server | Planned | Streamable HTTP `/mcp` with 8 typed tools |
 | M4 Genie agent | Planned | Multi-turn NL ordering, clarifying questions, preview-before-order |
@@ -65,6 +70,7 @@ uv run mypy app
 | Date | Phase | Tool | What the AI generated | What I reviewed or changed by hand | Issues found |
 |---|---|---|---|---|---|
 | 2026-12-22 | Phase 0 (Skeleton) | Antigravity | `PLAN.md`, `pyproject.toml`, `app/` skeleton, Alembic setup, `tests/`, CI, `Dockerfile`, `render.yaml`, `README.md` | Verified contract schemas, dataset IDs, and health/config behavior | None |
+| 2026-12-22 | Phase 1 (M1 + Seed) | Antigravity | SQLModel models, initial Alembic migration, Argon2 auth, bearer tokens, `/api/me/profile`, `/api/eval/token`, `scripts/seed.py`, M1 tests | Verified rate limits, 404 isolation, and dataset validation | None |
 
 ## Known limitations
 - Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).

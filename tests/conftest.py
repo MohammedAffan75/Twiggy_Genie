@@ -6,7 +6,13 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.core.db import get_session
+from app.core.security import rate_limiter
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter() -> None:
+    rate_limiter.reset()
 
 
 @pytest.fixture()

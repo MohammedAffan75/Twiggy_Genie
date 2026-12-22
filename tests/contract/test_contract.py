@@ -18,7 +18,6 @@ EXPECTED_MCP_TOOLS = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="Phase 1 (M1): /api/eval/token not yet implemented")
 def test_eval_token_contract(client: TestClient) -> None:
     resp = client.post(
         "/api/eval/token",

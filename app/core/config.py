@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     HIGH_VALUE_THRESHOLD: int = 2000
     CONFIRMATION_TTL_MIN: int = 10
     TOKEN_EXPIRES_AT: str = "2027-02-15"
+    SEED_DEMO_PASSWORD: str = "twiggy-demo-123"
 
     @property
     def effective_frozen_now(self) -> str | None:
