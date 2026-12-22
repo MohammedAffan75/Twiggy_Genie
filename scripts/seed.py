@@ -87,24 +87,34 @@ def seed_database(
         rest_count = len(session.exec(select(Restaurant.id)).all())
         dish_count = len(session.exec(select(Dish.id)).all())
     else:
+        existing_rids = set(session.exec(select(Restaurant.id)).all())
+        new_restaurants: list[Restaurant] = []
         for r in restaurants_raw:
-            obj = session.get(Restaurant, r["id"])
-            if obj is None:
-                session.add(Restaurant(**r))
+            if r["id"] in existing_rids:
+                obj = session.get(Restaurant, r["id"])
+                if obj is not None:
+                    for k, v in r.items():
+                        setattr(obj, k, v)
+                    session.add(obj)
             else:
-                for k, v in r.items():
-                    setattr(obj, k, v)
-                session.add(obj)
+                new_restaurants.append(Restaurant(**r))
+        if new_restaurants:
+            session.add_all(new_restaurants)
         session.flush()
 
+        existing_dids = set(session.exec(select(Dish.id)).all())
+        new_dishes: list[Dish] = []
         for d in dishes_raw:
-            obj_d = session.get(Dish, d["id"])
-            if obj_d is None:
-                session.add(Dish(**d))
+            if d["id"] in existing_dids:
+                obj_d = session.get(Dish, d["id"])
+                if obj_d is not None:
+                    for k, v in d.items():
+                        setattr(obj_d, k, v)
+                    session.add(obj_d)
             else:
-                for k, v in d.items():
-                    setattr(obj_d, k, v)
-                session.add(obj_d)
+                new_dishes.append(Dish(**d))
+        if new_dishes:
+            session.add_all(new_dishes)
         session.commit()
         rest_count = len(restaurants_raw)
         dish_count = len(dishes_raw)
