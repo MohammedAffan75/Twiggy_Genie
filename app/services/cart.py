@@ -6,13 +6,26 @@ from sqlmodel import Session, select
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.catalog import Dish, Restaurant
-from app.models.commerce import Cart, CartItem
+from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile
 from app.services.guardrails import assert_dish_safe_for_user
 
 MAX_ITEM_QTY = 20
+
+
+def _invalidate_confirmations(session: Session, user_id: str) -> None:
+    now_utc = eta.now()
+    outstanding = session.exec(
+        select(Confirmation).where(
+            Confirmation.user_id == user_id,
+            Confirmation.used_at == None,  # noqa: E711
+        )
+    ).all()
+    for conf in outstanding:
+        conf.used_at = now_utc
+        session.add(conf)
 
 
 def _empty_cart_response() -> dict[str, Any]:
@@ -139,19 +152,13 @@ def add_item(
             status=409,
         )
 
-    if cart is None:
-        cart = Cart(
-            user_id=user.id,
-            restaurant_id=rest.id,
-            created_at=now_utc,
-            updated_at=now_utc,
-        )
-        session.add(cart)
-        session.flush()
-
-    existing_item = session.exec(
-        select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish.id)
-    ).first()
+    existing_item = (
+        session.exec(
+            select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish.id)
+        ).first()
+        if cart is not None
+        else None
+    )
 
     new_qty = (existing_item.qty if existing_item else 0) + quantity
     if new_qty > MAX_ITEM_QTY:
@@ -163,9 +170,13 @@ def add_item(
         )
 
     if max_total is not None:
-        other_items = session.exec(
-            select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id != dish.id)
-        ).all()
+        other_items = (
+            session.exec(
+                select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id != dish.id)
+            ).all()
+            if cart is not None
+            else []
+        )
         projected = sum(i.unit_price * i.qty for i in other_items) + (dish.price * new_qty)
         if projected > max_total:
             raise AppError(
@@ -174,6 +185,16 @@ def add_item(
                 hint="Choose a cheaper item or reduce quantity.",
                 status=422,
             )
+
+    if cart is None:
+        cart = Cart(
+            user_id=user.id,
+            restaurant_id=rest.id,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        session.add(cart)
+        session.flush()
 
     if existing_item is None:
         session.add(
@@ -191,6 +212,7 @@ def add_item(
 
     cart.updated_at = now_utc
     session.add(cart)
+    _invalidate_confirmations(session, user.id)
     session.commit()
     return view_cart(session, user)
 
@@ -236,11 +258,15 @@ def update_quantity(
         if remaining is None:
             session.delete(cart)
     else:
+        rest = session.get(Restaurant, cart.restaurant_id)
+        if rest is not None:
+            hours.assert_restaurant_open(rest)
         item.qty = quantity
         session.add(item)
         cart.updated_at = eta.now()
         session.add(cart)
 
+    _invalidate_confirmations(session, user.id)
     session.commit()
     return view_cart(session, user)
 
@@ -256,5 +282,6 @@ def clear_cart(session: Session, user: User) -> dict[str, Any]:
         for item in items:
             session.delete(item)
         session.delete(cart)
+        _invalidate_confirmations(session, user.id)
         session.commit()
     return _empty_cart_response()

@@ -8,8 +8,16 @@ Twiggy Genie is a food-delivery commerce backend, remote Streamable HTTP MCP ser
 - **Health check**: `<live-url>/health`
 
 ## Get a test token
+Local:
 ```bash
 curl -X POST http://localhost:8000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+Live:
+```bash
+curl -X POST https://twiggy-genie-7gia.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
@@ -36,9 +44,41 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 See [.env.example](.env.example) for all configuration keys (`DATABASE_URL`, `SECRET_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_PRICE_IN_PER_M`, `LLM_PRICE_OUT_PER_M`, `TIMEZONE`, `ETA_SPEED_KMPH`, `ETA_HANDOVER_MIN`, `FROZEN_NOW`, `SIM_SPEED`, `HIGH_VALUE_THRESHOLD`, `CONFIRMATION_TTL_MIN`, `TOKEN_EXPIRES_AT`, `ENV`, `GIT_SHA`).
 
 ## Connect an MCP client
-Point any Streamable HTTP MCP client (MCP Inspector, Claude Desktop, Cursor) to:
-- **Endpoint**: `<base-url>/mcp`
-- **Header**: `Authorization: Bearer <token>`
+- **MCP Inspector**:
+  - Transport: **Streamable HTTP**
+  - URL: `https://twiggy-genie-7gia.onrender.com/mcp` (or `http://localhost:8000/mcp`)
+  - Header: `Authorization: Bearer <token>`
+
+- **Cursor** (`~/.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "twiggy-genie": {
+        "url": "https://twiggy-genie-7gia.onrender.com/mcp",
+        "headers": {
+          "Authorization": "Bearer <token>"
+        }
+      }
+    }
+  }
+  ```
+
+- **Claude Desktop** (`claude_desktop_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "twiggy-genie": {
+        "command": "npx",
+        "args": [
+          "mcp-remote",
+          "https://twiggy-genie-7gia.onrender.com/mcp",
+          "--header",
+          "Authorization: Bearer <token>"
+        ]
+      }
+    }
+  }
+  ```
 
 ## Feature status
 
@@ -46,7 +86,7 @@ Point any Streamable HTTP MCP client (MCP Inspector, Claude Desktop, Cursor) to:
 |---|---|---|
 | M1 Auth and profile | Done | Signup, login, logout, profile, MCP tokens, `/api/eval/token`, seeding |
 | M2 Commerce API | Done | Catalog search, menu safety, ETA, open-hours, cart, order simulator |
-| M3 MCP server | Planned | Streamable HTTP `/mcp` with 8 typed tools |
+| M3 MCP server | Done | Streamable HTTP `/mcp`, `MCPServer` + `TokenVerifier`, 12 typed tools, confirmation flow |
 | M4 Genie agent | Planned | Multi-turn NL ordering, clarifying questions, preview-before-order |
 | M5 Guardrails in code | Planned | Allergen, diet, closed restaurant, `> ₹2,000` re-confirm, injection immunity |
 | M6 Evals | Planned | End-to-end runner for `intents.json` |
@@ -72,6 +112,7 @@ uv run mypy app
 | 2026-12-22 | Phase 0 (Skeleton) | Antigravity | `PLAN.md`, `pyproject.toml`, `app/` skeleton, Alembic setup, `tests/`, CI, `Dockerfile`, `render.yaml`, `README.md` | Verified contract schemas, dataset IDs, and health/config behavior | None |
 | 2026-12-22 | Phase 1 (M1 + Seed) | Antigravity | SQLModel models, initial Alembic migration, Argon2 auth, bearer tokens, `/api/me/profile`, `/api/eval/token`, `scripts/seed.py`, M1 tests | Verified rate limits, 404 isolation, and dataset validation | None |
 | 2026-12-22 | Phase 2 (M2 Commerce) | Antigravity | `hours`, `eta`, `guardrails`, `catalog`, `cart`, `simulator`, `orders` services, REST routes, M2 unit/integration tests | Verified Intent 1 filter results, midnight hours, cart mismatch, and lazy simulator | None |
+| 2026-12-22 | Phase 3 (M3 MCP + Confirm) | Antigravity | `confirmation.py`, `app/mcp_server/` (`MCPServer`, `TokenVerifier`, 12 typed tools, annotations), `/mcp` mount, MCP HTTP tests | Checked `mcp 2.4.0` v2 API (`MCPServer` vs `FastMCP`), stateless HTTP + lifespan session manager | None |
 
 ## Known limitations
 - Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).

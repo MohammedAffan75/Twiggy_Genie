@@ -4,16 +4,62 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from app.core.config import get_settings
 from app.core.db import get_session
+from app.core.errors import AppError
 from app.core.security import get_current_user
 from app.models.user import User
-from app.services import orders
+from app.services import confirmation, orders
 
 router = APIRouter(tags=["orders"])
 
 
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str
+    high_value_confirmed: bool = False
+
+
 class CancelOrderRequest(BaseModel):
     reason: str | None = None
+
+
+@router.post("/api/orders/preview")
+def preview_order_endpoint(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    return confirmation.preview_order(session, user)
+
+
+@router.post("/api/orders", status_code=201)
+def place_order_endpoint(
+    body: PlaceOrderRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    return confirmation.place_order(
+        session,
+        user,
+        body.confirmation_id,
+        high_value_confirmed=body.high_value_confirmed,
+    )
+
+
+@router.post("/api/dev/orders", status_code=201)
+def dev_place_order_endpoint(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    """Temporary dev-only endpoint (disabled in prod) until Phase 5 confirmation flow."""
+    if get_settings().ENV == "prod":
+        raise AppError(
+            code="NOT_FOUND",
+            message="Not found",
+            hint="Use POST /api/orders with a confirmation_id.",
+            status=404,
+        )
+    order = orders.create_order_from_cart(session, user)
+    return orders.get_order(session, user, order.id)
 
 
 @router.get("/api/orders")

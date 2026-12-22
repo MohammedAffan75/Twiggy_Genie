@@ -45,7 +45,7 @@ def test_intent_1_and_search_filters(client: TestClient, session: Session) -> No
     data = res.json()
     assert len(data["restaurants"]) >= 1
     total_dishes = sum(len(r["matching_dishes"]) for r in data["restaurants"])
-    assert total_dishes >= 1
+    assert total_dishes == 6
     for r in data["restaurants"]:
         assert r["is_open_now"] is True
         for d in r["matching_dishes"]:
@@ -185,10 +185,29 @@ def test_cart_guardrails_mismatch_qty_and_closed_at_place(
             json={"dish_id": "D0301", "quantity": 1},
             headers=headers,
         )
-        assert closed_add.status_code in (409, 422)
+        assert closed_add.status_code == 409
+        assert closed_add.json()["code"] == "RESTAURANT_CLOSED"
 
-    # Advance to 23:05 IST -> R001 is now closed! create_order_from_cart must fail
+        # max_total exceeded on add
+        too_much = client.post(
+            "/api/cart/items",
+            json={"dish_id": "D0001", "quantity": 1, "max_total": 100},
+            headers=headers,
+        )
+        assert too_much.status_code == 422
+        assert too_much.json()["code"] == "MAX_TOTAL_EXCEEDED"
+
+    # Advance to 23:05 IST -> R001 is now closed!
     with freeze_time("2026-12-22T17:35:00Z"):
+        # Increasing qty after close is also rejected
+        upd_closed = client.patch(
+            "/api/cart/items/D0001",
+            json={"quantity": 2},
+            headers=headers,
+        )
+        assert upd_closed.status_code == 409
+        assert upd_closed.json()["code"] == "RESTAURANT_CLOSED"
+
         prof = client.get("/api/me/profile", headers=headers).json()
         user = session.get(User, prof["user_id"])
         assert user is not None
@@ -196,10 +215,12 @@ def test_cart_guardrails_mismatch_qty_and_closed_at_place(
             orders.create_order_from_cart(session, user)
         assert exc_info.value.code == "RESTAURANT_CLOSED"
 
-    # Update quantity to 0 removes item and empties cart
-    rem = client.patch("/api/cart/items/D0001", json={"quantity": 0}, headers=headers)
-    assert rem.status_code == 200
-    assert rem.json()["items"] == []
+    # Delete item & clear cart endpoints
+    del_item = client.delete("/api/cart/items/D0001", headers=headers)
+    assert del_item.status_code == 200
+    assert del_item.json()["items"] == []
+    assert client.delete("/api/cart", headers=headers).status_code == 200
+    assert client.get("/api/restaurants/R999/menu", headers=headers).status_code == 404
 
 
 def test_order_lifecycle_simulator_cancel_and_isolation(
@@ -270,5 +291,5 @@ def test_order_lifecycle_simulator_cancel_and_isolation(
         )
         assert c_ok.status_code == 200
         assert c_ok.json()["status"] == "CANCELLED"
-        # Unused helper import check
+        assert len(client.get("/api/orders", headers=headers_b).json()) == 1
         assert cart.view_cart(session, user_b)["items"] == []

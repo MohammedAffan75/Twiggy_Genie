@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
@@ -13,29 +15,39 @@ from app.api.profile import router as profile_router
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import register_error_handlers
+from app.mcp_server.server import build_mcp_http_app, build_mcp_server
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Twiggy Genie", version="0.1.0")
-    register_error_handlers(app)
-    app.include_router(auth_router)
-    app.include_router(profile_router)
-    app.include_router(eval_router)
-    app.include_router(catalog_router)
-    app.include_router(cart_router)
-    app.include_router(orders_router)
+    mcp_srv = build_mcp_server()
+    mcp_http_app = build_mcp_http_app(mcp_srv)
 
-    @app.get("/health")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async with mcp_srv.session_manager.run():
+            yield
+
+    application = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan)
+    register_error_handlers(application)
+    application.include_router(auth_router)
+    application.include_router(profile_router)
+    application.include_router(eval_router)
+    application.include_router(catalog_router)
+    application.include_router(cart_router)
+    application.include_router(orders_router)
+
+    @application.get("/health")
     def health() -> dict[str, str]:
         settings = get_settings()
         return {"status": "ok", "version": settings.GIT_SHA or "dev"}
 
-    @app.get("/health/db")
+    @application.get("/health/db")
     def health_db(session: Annotated[Session, Depends(get_session)]) -> dict[str, str]:
         session.exec(text("SELECT 1"))  # type: ignore[call-overload]
         return {"status": "ok", "db": "ok"}
 
-    return app
+    application.mount("/", mcp_http_app)
+    return application
 
 
 app = create_app()

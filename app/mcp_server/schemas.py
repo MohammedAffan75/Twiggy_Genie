@@ -1,0 +1,190 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+DietLiteral = Literal["veg", "eggetarian", "jain", "nonveg"]
+AllergenLiteral = Literal[
+    "dairy",
+    "egg",
+    "gluten",
+    "peanut",
+    "shellfish",
+    "soy",
+    "tree_nut",
+]
+SortLiteral = Literal["relevance", "eta", "rating", "price"]
+
+
+class EtaBreakdownOut(BaseModel):
+    total_min: int
+    prep_min: int
+    travel_min: int
+    distance_km: float
+
+
+class SafetyOut(BaseModel):
+    allowed: bool
+    reasons: list[str]
+
+
+class DishOut(BaseModel):
+    id: str = Field(examples=["D0001"])
+    restaurant_id: str = Field(examples=["R001"])
+    name: str
+    veg_type: Literal["veg", "egg", "nonveg"]
+    jain_friendly: bool
+    spice_level: int = Field(ge=0, le=5)
+    allergens: list[str]
+    price: int
+    prep_minutes: int
+    rating: float
+    eta: EtaBreakdownOut
+    safety: SafetyOut
+
+
+class RestaurantOut(BaseModel):
+    id: str = Field(examples=["R001"])
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    price_band: int
+    is_open_now: bool
+    open_hours: str
+    eta: EtaBreakdownOut
+    distance_km: float
+    description: str
+    matching_dishes: list[DishOut]
+
+
+class SearchRestaurantsOut(BaseModel):
+    summary: str
+    city: str
+    restaurants: list[RestaurantOut]
+    suggestions: list[str]
+
+
+class MenuRestaurantOut(BaseModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    price_band: int
+    open_hours: str
+    is_open_now: bool
+    distance_km: float
+    travel_min: int
+    description: str
+
+
+class GetMenuOut(BaseModel):
+    summary: str
+    restaurant: MenuRestaurantOut
+    dishes: list[DishOut]
+    excluded: list[DishOut]
+
+
+class CartItemOut(BaseModel):
+    dish_id: str
+    name: str
+    qty: int
+    unit_price: int
+    line_total: int
+    prep_minutes: int
+
+
+class CartRestaurantOut(BaseModel):
+    id: str
+    name: str
+    city: str
+    is_open_now: bool
+    open_hours: str
+
+
+class CartOut(BaseModel):
+    summary: str
+    cart_id: str | None
+    restaurant: CartRestaurantOut | None
+    items: list[CartItemOut]
+    total: int
+    eta: EtaBreakdownOut | None
+    over_profile_budget: bool
+    requires_high_value: bool
+
+
+class PreviewRestaurantOut(BaseModel):
+    id: str
+    name: str
+    city: str
+
+
+class PreviewItemOut(BaseModel):
+    dish_id: str
+    name: str
+    qty: int
+    unit_price: int
+    line_total: int
+    veg_type: str
+    allergens: list[str]
+
+
+class PreviewOrderOut(BaseModel):
+    summary: str
+    confirmation_id: str
+    expires_at: str
+    restaurant: PreviewRestaurantOut
+    items: list[PreviewItemOut]
+    total: int
+    eta: EtaBreakdownOut
+    delivery_address: str
+    over_profile_budget: bool
+    requires_high_value: bool
+    warnings: list[str]
+
+
+class OrderEtaOut(BaseModel):
+    prep_min: int
+    travel_min: int
+    total_min: int
+
+
+class OrderItemOut(BaseModel):
+    dish_id: str
+    name: str
+    qty: int
+    unit_price: int
+    line_total: int
+
+
+class OrderEventOut(BaseModel):
+    from_status: str | None
+    to_status: str
+    occurred_at: str
+    note: str | None
+
+
+class OrderOut(BaseModel):
+    summary: str
+    order_id: str
+    status: str
+    restaurant_id: str
+    restaurant_name: str
+    delivery_address: str
+    city: str
+    total: int
+    eta: OrderEtaOut
+    eta_remaining_min: int
+    placed_at: str
+    items: list[OrderItemOut]
+    events: list[OrderEventOut]
+
+
+class ProfileOut(BaseModel):
+    summary: str
+    name: str
+    city: str
+    address: str
+    diet: str
+    allergens: list[str]
+    default_budget: int
