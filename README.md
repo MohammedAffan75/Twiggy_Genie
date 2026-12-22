@@ -45,7 +45,7 @@ Point any Streamable HTTP MCP client (MCP Inspector, Claude Desktop, Cursor) to:
 | Feature | Status | Notes |
 |---|---|---|
 | M1 Auth and profile | Done | Signup, login, logout, profile, MCP tokens, `/api/eval/token`, seeding |
-| M2 Commerce API | Planned | Catalog, ETA, open-hours, cart, order lifecycle simulator |
+| M2 Commerce API | Done | Catalog search, menu safety, ETA, open-hours, cart, order simulator |
 | M3 MCP server | Planned | Streamable HTTP `/mcp` with 8 typed tools |
 | M4 Genie agent | Planned | Multi-turn NL ordering, clarifying questions, preview-before-order |
 | M5 Guardrails in code | Planned | Allergen, diet, closed restaurant, `> ₹2,000` re-confirm, injection immunity |
@@ -71,6 +71,7 @@ uv run mypy app
 |---|---|---|---|---|---|
 | 2026-12-22 | Phase 0 (Skeleton) | Antigravity | `PLAN.md`, `pyproject.toml`, `app/` skeleton, Alembic setup, `tests/`, CI, `Dockerfile`, `render.yaml`, `README.md` | Verified contract schemas, dataset IDs, and health/config behavior | None |
 | 2026-12-22 | Phase 1 (M1 + Seed) | Antigravity | SQLModel models, initial Alembic migration, Argon2 auth, bearer tokens, `/api/me/profile`, `/api/eval/token`, `scripts/seed.py`, M1 tests | Verified rate limits, 404 isolation, and dataset validation | None |
+| 2026-12-22 | Phase 2 (M2 Commerce) | Antigravity | `hours`, `eta`, `guardrails`, `catalog`, `cart`, `simulator`, `orders` services, REST routes, M2 unit/integration tests | Verified Intent 1 filter results, midnight hours, cart mismatch, and lazy simulator | None |
 
 ## Known limitations
 - Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).

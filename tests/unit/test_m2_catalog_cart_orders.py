@@ -1,0 +1,274 @@
+import pytest
+from fastapi.testclient import TestClient
+from freezegun import freeze_time
+from sqlmodel import Session
+
+from app.core.errors import AppError
+from app.models.user import User
+from app.services import cart, orders, simulator
+from scripts.seed import seed_database
+
+
+def _eval_headers(
+    client: TestClient,
+    *,
+    diet: str = "veg",
+    allergens: list[str] | None = None,
+    city: str = "Bengaluru",
+    budget: int = 500,
+) -> dict[str, str]:
+    resp = client.post(
+        "/api/eval/token",
+        json={
+            "diet": diet,
+            "allergens": allergens or [],
+            "city": city,
+            "budget": budget,
+        },
+    )
+    assert resp.status_code == 200
+    return {"Authorization": f"Bearer {resp.json()['token']}"}
+
+
+@freeze_time("2026-12-22T14:00:00+05:30")
+def test_intent_1_and_search_filters(client: TestClient, session: Session) -> None:
+    seed_database(session)
+    headers = _eval_headers(client, diet="veg", allergens=["peanut"], city="Bengaluru")
+
+    # Intent 1: Bengaluru, veg, no peanut, spice>=4, <=300, <=30 min
+    res = client.get(
+        "/api/restaurants",
+        params={"max_price": 300, "max_eta_min": 30, "spice_min": 4, "sort": "eta"},
+        headers=headers,
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["restaurants"]) >= 1
+    total_dishes = sum(len(r["matching_dishes"]) for r in data["restaurants"])
+    assert total_dishes >= 1
+    for r in data["restaurants"]:
+        assert r["is_open_now"] is True
+        for d in r["matching_dishes"]:
+            assert d["veg_type"] == "veg"
+            assert "peanut" not in d["allergens"]
+            assert d["price"] <= 300
+            assert d["spice_level"] >= 4
+            assert d["eta"]["total_min"] <= 30
+
+    # Cuisine + min_rating + spice_max + sort=price + limit
+    res2 = client.get(
+        "/api/restaurants",
+        params={
+            "cuisine": "South Indian",
+            "min_rating": 4.0,
+            "spice_max": 3,
+            "veg_only": True,
+            "exclude_allergens": ["dairy"],
+            "sort": "price",
+            "limit": 3,
+        },
+        headers=headers,
+    )
+    assert res2.status_code == 200
+    assert len(res2.json()["restaurants"]) <= 3
+
+    # Empty results return suggestions
+    empty = client.get(
+        "/api/restaurants",
+        params={"max_price": 1, "max_eta_min": 1},
+        headers=headers,
+    )
+    assert empty.status_code == 200
+    assert empty.json()["restaurants"] == []
+    assert len(empty.json()["suggestions"]) >= 1
+
+    # Invalid sort -> 422
+    bad_sort = client.get("/api/restaurants", params={"sort": "unknown"}, headers=headers)
+    assert bad_sort.status_code == 422
+
+
+@freeze_time("2026-12-22T14:00:00+05:30")
+def test_diet_rules_and_get_menu_excluded(client: TestClient, session: Session) -> None:
+    seed_database(session)
+
+    # Jain user on R001
+    jain_headers = _eval_headers(client, diet="jain", allergens=[], city="Bengaluru")
+    menu = client.get("/api/restaurants/R001/menu", headers=jain_headers).json()
+    for d in menu["dishes"]:
+        assert d["veg_type"] == "veg"
+        assert d["jain_friendly"] is True
+        assert d["safety"]["allowed"] is True
+    assert len(menu["excluded"]) >= 1
+    for ex in menu["excluded"]:
+        assert ex["safety"]["allowed"] is False
+
+    # include_unsafe=true puts all into dishes
+    menu_all = client.get(
+        "/api/restaurants/R001/menu",
+        params={"include_unsafe": True},
+        headers=jain_headers,
+    ).json()
+    assert menu_all["excluded"] == []
+    assert len(menu_all["dishes"]) == 25
+
+    # Eggetarian allows veg and egg, blocks nonveg
+    egg_headers = _eval_headers(client, diet="eggetarian", city="Bengaluru")
+    egg_search = client.get("/api/restaurants", headers=egg_headers).json()
+    for r in egg_search["restaurants"]:
+        for d in r["matching_dishes"]:
+            assert d["veg_type"] in ("veg", "egg")
+
+
+def test_cart_guardrails_mismatch_qty_and_closed_at_place(
+    client: TestClient, session: Session
+) -> None:
+    seed_database(session)
+    headers = _eval_headers(client, diet="veg", allergens=["peanut"], city="Bengaluru", budget=500)
+
+    # Freeze at 22:55 IST (R001 10:00-23:00 is open)
+    with freeze_time("2026-12-22T17:25:00Z"):
+        # Add D0001 (veg, no peanut, price 343)
+        add1 = client.post(
+            "/api/cart/items",
+            json={"dish_id": "D0001", "quantity": 1},
+            headers=headers,
+        )
+        assert add1.status_code == 200
+        assert add1.json()["total"] == 343
+        assert add1.json()["over_profile_budget"] is False
+
+        # Re-adding D0001 increments qty and triggers over_profile_budget (686 > 500)
+        add2 = client.post(
+            "/api/cart/items",
+            json={"dish_id": "D0001", "quantity": 1},
+            headers=headers,
+        )
+        assert add2.status_code == 200
+        assert add2.json()["items"][0]["qty"] == 2
+        assert add2.json()["total"] == 686
+        assert add2.json()["over_profile_budget"] is True
+
+        # High value flag (> 2000): qty 6 -> 2058
+        upd = client.patch(
+            "/api/cart/items/D0001",
+            json={"quantity": 6},
+            headers=headers,
+        )
+        assert upd.status_code == 200
+        assert upd.json()["requires_high_value"] is True
+
+        # Qty > 20 rejected
+        bad_qty = client.patch(
+            "/api/cart/items/D0001",
+            json={"quantity": 21},
+            headers=headers,
+        )
+        assert bad_qty.status_code == 422
+
+        # Different restaurant -> CART_RESTAURANT_MISMATCH (409)
+        # Find an open restaurant in Bengaluru other than R001
+        other_rest = client.get("/api/restaurants", headers=headers).json()["restaurants"]
+        other_dish_id = next(
+            r["matching_dishes"][0]["id"] for r in other_rest if r["id"] != "R001"
+        )
+        mismatch = client.post(
+            "/api/cart/items",
+            json={"dish_id": other_dish_id, "quantity": 1},
+            headers=headers,
+        )
+        assert mismatch.status_code == 409
+        assert mismatch.json()["code"] == "CART_RESTAURANT_MISMATCH"
+
+        # Closed restaurant at add -> RESTAURANT_CLOSED (R013 has is_open=false)
+        closed_add = client.post(
+            "/api/cart/items",
+            json={"dish_id": "D0301", "quantity": 1},
+            headers=headers,
+        )
+        assert closed_add.status_code in (409, 422)
+
+    # Advance to 23:05 IST -> R001 is now closed! create_order_from_cart must fail
+    with freeze_time("2026-12-22T17:35:00Z"):
+        prof = client.get("/api/me/profile", headers=headers).json()
+        user = session.get(User, prof["user_id"])
+        assert user is not None
+        with pytest.raises(AppError) as exc_info:
+            orders.create_order_from_cart(session, user)
+        assert exc_info.value.code == "RESTAURANT_CLOSED"
+
+    # Update quantity to 0 removes item and empties cart
+    rem = client.patch("/api/cart/items/D0001", json={"quantity": 0}, headers=headers)
+    assert rem.status_code == 200
+    assert rem.json()["items"] == []
+
+
+def test_order_lifecycle_simulator_cancel_and_isolation(
+    client: TestClient, session: Session
+) -> None:
+    seed_database(session)
+    headers_a = _eval_headers(client, diet="veg", city="Bengaluru")
+    headers_b = _eval_headers(client, diet="veg", city="Bengaluru")
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers_a)
+        prof_a = client.get("/api/me/profile", headers=headers_a).json()
+        user_a = session.get(User, prof_a["user_id"])
+        assert user_a is not None
+        order = orders.create_order_from_cart(session, user_a)
+        assert order.status == "PLACED"
+        oid = order.id
+
+        # Cart was cleared
+        assert client.get("/api/cart", headers=headers_a).json()["items"] == []
+
+    # +1 min -> ACCEPTED
+    with freeze_time("2026-12-22T14:01:05+05:30"):
+        t1 = client.get(f"/api/orders/{oid}", headers=headers_a).json()
+        assert t1["status"] == "ACCEPTED"
+
+    # +3 min -> PREPARING (cannot cancel anymore!)
+    with freeze_time("2026-12-22T14:03:05+05:30"):
+        t2 = client.get("/api/orders/track", headers=headers_a).json()
+        assert t2["status"] == "PREPARING"
+        cancel_fail = client.post(f"/api/orders/{oid}/cancel", headers=headers_a)
+        assert cancel_fail.status_code == 409
+        assert cancel_fail.json()["code"] == "CANNOT_CANCEL"
+
+        # Illegal transition check (PREPARING -> PLACED)
+        with pytest.raises(AppError) as exc:
+            simulator.transition_order(session, order, "PLACED")
+        assert exc.value.code == "INVALID_TRANSITION"
+
+    # +40 min -> DELIVERED
+    with freeze_time("2026-12-22T14:45:00+05:30"):
+        t3 = client.get(f"/api/orders/{oid}", headers=headers_a).json()
+        assert t3["status"] == "DELIVERED"
+        assert t3["eta_remaining_min"] == 0
+        assert [e["to_status"] for e in t3["events"]] == [
+            "PLACED",
+            "ACCEPTED",
+            "PREPARING",
+            "OUT_FOR_DELIVERY",
+            "DELIVERED",
+        ]
+
+    # Cross-user access -> 404
+    assert client.get(f"/api/orders/{oid}", headers=headers_b).status_code == 404
+    assert client.post(f"/api/orders/{oid}/cancel", headers=headers_b).status_code == 404
+
+    # Cancel allowed in PLACED
+    with freeze_time("2026-12-22T15:00:00+05:30"):
+        client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers_b)
+        prof_b = client.get("/api/me/profile", headers=headers_b).json()
+        user_b = session.get(User, prof_b["user_id"])
+        assert user_b is not None
+        order_b = orders.create_order_from_cart(session, user_b)
+        c_ok = client.post(
+            f"/api/orders/{order_b.id}/cancel",
+            json={"reason": "Changed mind"},
+            headers=headers_b,
+        )
+        assert c_ok.status_code == 200
+        assert c_ok.json()["status"] == "CANCELLED"
+        # Unused helper import check
+        assert cart.view_cart(session, user_b)["items"] == []

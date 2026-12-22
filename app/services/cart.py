@@ -1,0 +1,260 @@
+from datetime import datetime
+from typing import Any
+
+from sqlmodel import Session, select
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.models.catalog import Dish, Restaurant
+from app.models.commerce import Cart, CartItem
+from app.models.user import User
+from app.services import eta, hours
+from app.services.auth_service import get_profile
+from app.services.guardrails import assert_dish_safe_for_user
+
+MAX_ITEM_QTY = 20
+
+
+def _empty_cart_response() -> dict[str, Any]:
+    return {
+        "cart_id": None,
+        "restaurant": None,
+        "items": [],
+        "total": 0,
+        "eta": None,
+        "over_profile_budget": False,
+        "requires_high_value": False,
+    }
+
+
+def view_cart(session: Session, user: User) -> dict[str, Any]:
+    cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
+    if cart is None:
+        return _empty_cart_response()
+
+    items = session.exec(select(CartItem).where(CartItem.cart_id == cart.id)).all()
+    if not items:
+        return _empty_cart_response()
+
+    rest = session.get(Restaurant, cart.restaurant_id)
+    if rest is None:
+        return _empty_cart_response()
+
+    profile = get_profile(session, user)
+    settings = get_settings()
+
+    dish_ids = [item.dish_id for item in items]
+    dishes = session.exec(
+        select(Dish).where(Dish.id.in_(dish_ids))  # type: ignore[attr-defined]
+    ).all()
+    dish_map = {d.id: d for d in dishes}
+
+    out_items: list[dict[str, Any]] = []
+    prep_list: list[int] = []
+    total = 0
+
+    for item in items:
+        dish = dish_map.get(item.dish_id)
+        if dish is None:
+            continue
+        line_total = dish.price * item.qty
+        total += line_total
+        prep_list.append(dish.prep_minutes)
+        out_items.append(
+            {
+                "dish_id": dish.id,
+                "name": dish.name,
+                "qty": item.qty,
+                "unit_price": dish.price,
+                "line_total": line_total,
+                "prep_minutes": dish.prep_minutes,
+            }
+        )
+
+    cart_eta = eta.cart_eta_breakdown(
+        prep_list, rest.lat, rest.lng, profile.lat, profile.lng
+    )
+    return {
+        "cart_id": cart.id,
+        "restaurant": {
+            "id": rest.id,
+            "name": rest.name,
+            "city": rest.city,
+            "is_open_now": hours.is_open_now(rest),
+            "open_hours": rest.open_hours,
+        },
+        "items": out_items,
+        "total": total,
+        "eta": cart_eta,
+        "over_profile_budget": total > profile.default_budget,
+        "requires_high_value": total > settings.HIGH_VALUE_THRESHOLD,
+    }
+
+
+def add_item(
+    session: Session,
+    user: User,
+    dish_id: str,
+    quantity: int = 1,
+    max_total: int | None = None,
+) -> dict[str, Any]:
+    if quantity < 1 or quantity > MAX_ITEM_QTY:
+        raise AppError(
+            code="INVALID_QUANTITY",
+            message=f"Quantity must be between 1 and {MAX_ITEM_QTY}",
+            hint=f"Pass a quantity between 1 and {MAX_ITEM_QTY}.",
+            status=422,
+        )
+
+    dish = session.get(Dish, dish_id)
+    if dish is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message=f"Dish {dish_id} not found",
+            hint="Use get_menu or search_restaurants to find valid dish IDs.",
+            status=404,
+        )
+
+    rest = session.get(Restaurant, dish.restaurant_id)
+    if rest is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message=f"Restaurant {dish.restaurant_id} not found",
+            hint="Use search_restaurants to find valid restaurants.",
+            status=404,
+        )
+
+    hours.assert_restaurant_open(rest)
+    profile = get_profile(session, user)
+    assert_dish_safe_for_user(dish, profile)
+
+    now_utc: datetime = eta.now()
+    cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
+
+    if cart is not None and cart.restaurant_id != rest.id:
+        raise AppError(
+            code="CART_RESTAURANT_MISMATCH",
+            message=f"Your cart already has items from {cart.restaurant_id}",
+            hint="Clear your cart or start a new cart before adding from another restaurant.",
+            status=409,
+        )
+
+    if cart is None:
+        cart = Cart(
+            user_id=user.id,
+            restaurant_id=rest.id,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        session.add(cart)
+        session.flush()
+
+    existing_item = session.exec(
+        select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish.id)
+    ).first()
+
+    new_qty = (existing_item.qty if existing_item else 0) + quantity
+    if new_qty > MAX_ITEM_QTY:
+        raise AppError(
+            code="INVALID_QUANTITY",
+            message=f"Total quantity for {dish.name} cannot exceed {MAX_ITEM_QTY}",
+            hint=f"Reduce quantity so total is at most {MAX_ITEM_QTY}.",
+            status=422,
+        )
+
+    if max_total is not None:
+        other_items = session.exec(
+            select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id != dish.id)
+        ).all()
+        projected = sum(i.unit_price * i.qty for i in other_items) + (dish.price * new_qty)
+        if projected > max_total:
+            raise AppError(
+                code="MAX_TOTAL_EXCEEDED",
+                message=f"Projected cart total Rs {projected} exceeds limit Rs {max_total}",
+                hint="Choose a cheaper item or reduce quantity.",
+                status=422,
+            )
+
+    if existing_item is None:
+        session.add(
+            CartItem(
+                cart_id=cart.id,
+                dish_id=dish.id,
+                qty=new_qty,
+                unit_price=dish.price,
+            )
+        )
+    else:
+        existing_item.qty = new_qty
+        existing_item.unit_price = dish.price
+        session.add(existing_item)
+
+    cart.updated_at = now_utc
+    session.add(cart)
+    session.commit()
+    return view_cart(session, user)
+
+
+def update_quantity(
+    session: Session,
+    user: User,
+    dish_id: str,
+    quantity: int,
+) -> dict[str, Any]:
+    if quantity < 0 or quantity > MAX_ITEM_QTY:
+        raise AppError(
+            code="INVALID_QUANTITY",
+            message=f"Quantity must be between 0 and {MAX_ITEM_QTY}",
+            hint=f"Pass 0 to remove or 1..{MAX_ITEM_QTY} to update.",
+            status=422,
+        )
+
+    cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
+    if cart is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message="Cart is empty",
+            hint="Add an item to your cart first.",
+            status=404,
+        )
+
+    item = session.exec(
+        select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish_id)
+    ).first()
+    if item is None:
+        raise AppError(
+            code="NOT_FOUND",
+            message=f"Dish {dish_id} is not in your cart",
+            hint="Call view_cart to see items in your cart.",
+            status=404,
+        )
+
+    if quantity == 0:
+        session.delete(item)
+        session.flush()
+        remaining = session.exec(select(CartItem).where(CartItem.cart_id == cart.id)).first()
+        if remaining is None:
+            session.delete(cart)
+    else:
+        item.qty = quantity
+        session.add(item)
+        cart.updated_at = eta.now()
+        session.add(cart)
+
+    session.commit()
+    return view_cart(session, user)
+
+
+def remove_item(session: Session, user: User, dish_id: str) -> dict[str, Any]:
+    return update_quantity(session, user, dish_id, 0)
+
+
+def clear_cart(session: Session, user: User) -> dict[str, Any]:
+    cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
+    if cart is not None:
+        items = session.exec(select(CartItem).where(CartItem.cart_id == cart.id)).all()
+        for item in items:
+            session.delete(item)
+        session.delete(cart)
+        session.commit()
+    return _empty_cart_response()
