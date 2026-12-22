@@ -57,13 +57,17 @@ async def genie_chat(
             ):
                 yield _format_sse(str(ev["event"]), dict(ev["data"]))
         except Exception as exc:
+            root: BaseException = exc
+            while isinstance(root, BaseExceptionGroup) and root.exceptions:
+                root = root.exceptions[0]
             settings = get_settings()
             yield _format_sse(
                 "error",
                 {
                     "code": "LLM_ERROR",
                     "message": (
-                        f"{exc} (base_url={settings.LLM_BASE_URL}, model={settings.LLM_MODEL})"
+                        f"{type(root).__name__}: {root} "
+                        f"(base_url={settings.LLM_BASE_URL}, model={settings.LLM_MODEL})"
                     ),
                     "hint": "Check LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY configuration.",
                 },

@@ -214,7 +214,9 @@ class GenieRunner:
                     choices = getattr(chunk, "choices", None) or []
                     if not choices:
                         continue
-                    delta = choices[0].delta
+                    delta = getattr(choices[0], "delta", None)
+                    if delta is None:
+                        continue
 
                     content_delta = getattr(delta, "content", None)
                     if content_delta:
@@ -222,12 +224,13 @@ class GenieRunner:
                         yield {"event": "token", "data": {"delta": content_delta}}
 
                     tc_deltas = getattr(delta, "tool_calls", None) or []
-                    for tc in tc_deltas:
-                        idx = int(getattr(tc, "index", 0))
+                    for fallback_idx, tc in enumerate(tc_deltas):
+                        raw_idx = getattr(tc, "index", None)
+                        idx = int(raw_idx) if raw_idx is not None else fallback_idx
                         entry = tool_calls_acc.setdefault(
                             idx,
                             {
-                                "id": "",
+                                "id": f"call_{idx}",
                                 "type": "function",
                                 "function": {"name": "", "arguments": ""},
                             },
