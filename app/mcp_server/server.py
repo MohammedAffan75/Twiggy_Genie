@@ -331,11 +331,17 @@ def _register_tools(mcp_server: MCPServer) -> None:
             int,
             Field(ge=0, le=20, description="New quantity (0 removes, 1-20 updates)"),
         ],
+        max_total: Annotated[
+            int | None,
+            Field(default=None, ge=1, description="Optional hard cap on cart total in rupees"),
+        ] = None,
     ) -> CartOut:
         with _db_session() as session:
             user = _require_user(session)
             try:
-                res = cart.update_quantity(session, user, dish_id=dish_id, quantity=quantity)
+                res = cart.update_quantity(
+                    session, user, dish_id=dish_id, quantity=quantity, max_total=max_total
+                )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc
         summary = f"Cart updated: {len(res['items'])} item(s), total Rs {res['total']}."
@@ -404,11 +410,16 @@ def _register_tools(mcp_server: MCPServer) -> None:
             "Always call this and show the summary to the user before asking to place_order."
         ),
     )
-    def preview_order_tool() -> PreviewOrderOut:
+    def preview_order_tool(
+        max_total: Annotated[
+            int | None,
+            Field(default=None, ge=1, description="Optional hard cap on order total in rupees"),
+        ] = None,
+    ) -> PreviewOrderOut:
         with _db_session() as session:
             user = _require_user(session)
             try:
-                res = confirmation.preview_order(session, user)
+                res = confirmation.preview_order(session, user, max_total=max_total)
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc
         summary = (
@@ -439,6 +450,10 @@ def _register_tools(mcp_server: MCPServer) -> None:
                 description="Must be true when total > Rs 2,000 after a second user confirmation",
             ),
         ] = False,
+        max_total: Annotated[
+            int | None,
+            Field(default=None, ge=1, description="Optional hard cap on order total in rupees"),
+        ] = None,
     ) -> OrderOut:
         with _db_session() as session:
             user = _require_user(session)
@@ -448,6 +463,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
                     user,
                     confirmation_id,
                     high_value_confirmed=high_value_confirmed,
+                    max_total=max_total,
                 )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc

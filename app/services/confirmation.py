@@ -13,7 +13,7 @@ from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours, orders
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user
+from app.services.guardrails import assert_dish_safe_for_user, check_max_total
 
 _CONFIRM_HINT = "call preview_order, show it to the user and get an explicit yes"
 
@@ -69,7 +69,7 @@ def _canonical_cart_state(
                 hint="Remove the unavailable item from your cart.",
                 status=409,
             )
-        assert_dish_safe_for_user(dish, profile)
+        assert_dish_safe_for_user(dish, profile, session=session)
         total += dish.price * ci.qty
         prep_list.append(dish.prep_minutes)
         pairs.append((ci, dish))
@@ -94,8 +94,14 @@ def invalidate_user_confirmations(session: Session, user_id: str) -> None:
         session.add(conf)
 
 
-def preview_order(session: Session, user: User) -> dict[str, Any]:
+def preview_order(
+    session: Session,
+    user: User,
+    *,
+    max_total: int | None = None,
+) -> dict[str, Any]:
     rest, pairs, cart_hash, total, prep_list = _canonical_cart_state(session, user)
+    check_max_total(total, max_total)
     profile = get_profile(session, user)
     settings = get_settings()
 
@@ -167,6 +173,7 @@ def place_order(
     confirmation_id: str,
     *,
     high_value_confirmed: bool = False,
+    max_total: int | None = None,
 ) -> dict[str, Any]:
     if not confirmation_id or not confirmation_id.strip():
         raise AppError(
@@ -193,6 +200,7 @@ def place_order(
         )
 
     _, _, current_hash, current_total, _ = _canonical_cart_state(session, user)
+    check_max_total(current_total, max_total)
     if current_hash != conf.cart_hash or current_total != conf.total:
         raise AppError(
             code="CONFIRMATION_INVALID",

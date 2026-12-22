@@ -11,7 +11,7 @@ from app.models.commerce import Cart, CartItem, Order, OrderEvent, OrderItem
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user
+from app.services.guardrails import assert_dish_safe_for_user, check_max_total
 from app.services.simulator import advance_order, transition_order
 
 
@@ -126,7 +126,7 @@ def create_order_from_cart(
                 hint="Remove the unavailable item from your cart.",
                 status=409,
             )
-        assert_dish_safe_for_user(dish, profile)
+        assert_dish_safe_for_user(dish, profile, session=session)
         line_total = dish.price * ci.qty
         total += line_total
         prep_list.append(dish.prep_minutes)
@@ -141,13 +141,7 @@ def create_order_from_cart(
             )
         )
 
-    if max_total is not None and total > max_total:
-        raise AppError(
-            code="MAX_TOTAL_EXCEEDED",
-            message=f"Order total Rs {total} exceeds limit Rs {max_total}",
-            hint="Remove items or reduce quantities.",
-            status=422,
-        )
+    check_max_total(total, max_total)
 
     eta_info = eta.cart_eta_breakdown(prep_list, rest.lat, rest.lng, profile.lat, profile.lng)
     placed_at = _as_utc(eta.now())

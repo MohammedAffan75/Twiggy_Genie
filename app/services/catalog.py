@@ -6,13 +6,12 @@ from app.core.errors import AppError
 from app.models.catalog import Dish, Restaurant
 from app.models.user import User
 from app.services import eta, hours
-from app.services.auth_service import (
-    get_profile,
-    normalize_allergens,
-    normalize_city,
-    normalize_diet,
+from app.services.auth_service import get_profile, normalize_city, normalize_diet
+from app.services.guardrails import (
+    effective_diet,
+    evaluate_dish_safety,
+    normalize_allergen_words,
 )
-from app.services.guardrails import evaluate_dish_safety
 from app.services.sanitize import sanitize
 
 VALID_SORTS = {"relevance", "eta", "rating", "price"}
@@ -99,9 +98,10 @@ def search_restaurants(
 
     profile = get_profile(session, user)
     target_city = normalize_city(city) if city is not None else profile.city
-    eff_diet = normalize_diet(diet) if diet is not None else profile.diet
+    req_diet = normalize_diet(diet) if diet is not None else None
+    eff_diet = effective_diet(profile.diet, req_diet)
     eff_allergens = sorted(
-        set(profile.allergens) | set(normalize_allergens(exclude_allergens or []))
+        set(profile.allergens) | set(normalize_allergen_words(exclude_allergens))
     )
     clamped_limit = min(max(1, limit), 20)
     q_lower = query.strip().lower() if query and query.strip() else None
@@ -252,7 +252,8 @@ def get_menu(
         )
 
     profile = get_profile(session, user)
-    eff_diet = normalize_diet(diet) if diet is not None else profile.diet
+    req_diet = normalize_diet(diet) if diet is not None else None
+    eff_diet = effective_diet(profile.diet, req_diet)
     dishes = session.exec(select(Dish).where(Dish.restaurant_id == rest.id)).all()
 
     allowed_dishes: list[dict[str, Any]] = []

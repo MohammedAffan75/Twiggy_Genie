@@ -195,7 +195,7 @@ def test_cart_guardrails_mismatch_qty_and_closed_at_place(
             headers=headers,
         )
         assert too_much.status_code == 422
-        assert too_much.json()["code"] == "MAX_TOTAL_EXCEEDED"
+        assert too_much.json()["code"] == "BUDGET_EXCEEDED"
 
     # Advance to 23:05 IST -> R001 is now closed!
     with freeze_time("2026-12-22T17:35:00Z"):

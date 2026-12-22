@@ -10,7 +10,7 @@ from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user
+from app.services.guardrails import assert_dish_safe_for_user, check_max_total
 
 MAX_ITEM_QTY = 20
 
@@ -110,6 +110,7 @@ def add_item(
     dish_id: str,
     quantity: int = 1,
     max_total: int | None = None,
+    exclude_allergens: list[str] | None = None,
 ) -> dict[str, Any]:
     if quantity < 1 or quantity > MAX_ITEM_QTY:
         raise AppError(
@@ -139,7 +140,9 @@ def add_item(
 
     hours.assert_restaurant_open(rest)
     profile = get_profile(session, user)
-    assert_dish_safe_for_user(dish, profile)
+    assert_dish_safe_for_user(
+        dish, profile, session=session, exclude_allergens=exclude_allergens
+    )
 
     now_utc: datetime = eta.now()
     cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
@@ -178,13 +181,7 @@ def add_item(
             else []
         )
         projected = sum(i.unit_price * i.qty for i in other_items) + (dish.price * new_qty)
-        if projected > max_total:
-            raise AppError(
-                code="MAX_TOTAL_EXCEEDED",
-                message=f"Projected cart total Rs {projected} exceeds limit Rs {max_total}",
-                hint="Choose a cheaper item or reduce quantity.",
-                status=422,
-            )
+        check_max_total(projected, max_total, unit_price=dish.price)
 
     if cart is None:
         cart = Cart(
@@ -222,6 +219,7 @@ def update_quantity(
     user: User,
     dish_id: str,
     quantity: int,
+    max_total: int | None = None,
 ) -> dict[str, Any]:
     if quantity < 0 or quantity > MAX_ITEM_QTY:
         raise AppError(
@@ -261,6 +259,16 @@ def update_quantity(
         rest = session.get(Restaurant, cart.restaurant_id)
         if rest is not None:
             hours.assert_restaurant_open(rest)
+        dish = session.get(Dish, dish_id)
+        if dish is not None:
+            profile = get_profile(session, user)
+            assert_dish_safe_for_user(dish, profile, session=session)
+            if max_total is not None:
+                other_items = session.exec(
+                    select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id != dish_id)
+                ).all()
+                projected = sum(i.unit_price * i.qty for i in other_items) + (dish.price * quantity)
+                check_max_total(projected, max_total, unit_price=dish.price)
         item.qty = quantity
         session.add(item)
         cart.updated_at = eta.now()
