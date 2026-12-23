@@ -18,7 +18,6 @@ from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.security import get_user_from_bearer
 from app.mcp_server.schemas import (
-    AllergenLiteral,
     CartOut,
     DietLiteral,
     GetMenuOut,
@@ -177,7 +176,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
             Field(default=None, ge=0, le=5, description="Maximum spice level (0-5)"),
         ] = None,
         exclude_allergens: Annotated[
-            list[AllergenLiteral] | None,
+            list[str] | None,
             Field(
                 default=None,
                 description="Extra allergens to exclude in addition to user profile",
@@ -255,7 +254,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
             ),
         ] = False,
         exclude_allergens: Annotated[
-            list[AllergenLiteral] | None,
+            list[str] | None,
             Field(
                 default=None,
                 description="Extra allergens to exclude in addition to user profile",
@@ -303,7 +302,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
             Field(default=None, ge=1, description="Optional hard cap on cart total in rupees"),
         ] = None,
         exclude_allergens: Annotated[
-            list[AllergenLiteral] | None,
+            list[str] | None,
             Field(
                 default=None,
                 description="Extra allergens to exclude in addition to user profile",
@@ -370,7 +369,7 @@ def _register_tools(mcp_server: MCPServer) -> None:
             Field(default=None, ge=1, description="Optional hard cap on cart total in rupees"),
         ] = None,
         exclude_allergens: Annotated[
-            list[AllergenLiteral] | None,
+            list[str] | None,
             Field(
                 default=None,
                 description="Extra allergens to exclude in addition to user profile",

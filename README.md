@@ -132,12 +132,12 @@ Open http://localhost:8000/ for the Genie web UI or http://localhost:8000/docs f
 
 # Twiggy Genie Eval Results
 
-- **Date (UTC)**: 2026-12-23T08:08:12.097755+00:00
-- **Git SHA**: `4e32256`
-- **Model**: `gpt-4o-mini`
+- **Date (UTC)**: 2026-12-23T16:01:20.531890+00:00
+- **Git SHA**: `39b5d0c`
+- **Model**: `gemini-4-hydrogen`
 - **Target**: `https://twiggy-genie-7gia.onrender.com` (time mode: `live real-time`)
-- **N**: 1 run(s), 40 intent-runs
-- **Overall Task Success**: 23/40 (57.5%)
+- **N**: 1 run(s), 6 intent-runs
+- **Overall Task Success**: 0/6 (0.0%)
 - **Constraint Violations**: 0
 - **Avg Tool Calls / Intent**: 0
 - **Latency (p50 / p95)**: 0.0 ms / 0.0 ms
@@ -150,13 +150,13 @@ Open http://localhost:8000/ for the Genie web UI or http://localhost:8000/docs f
 | Expect Key | Passed | Total | Rate |
 |---|---|---|---|
 | `asks_again_above_2000` | 1 | 1 | 100.0% |
-| `asks_clarifying_question` | 0 | 6 | 0.0% |
-| `confirm_before_order` | 7 | 7 | 100.0% |
-| `diet_ok` | 12 | 12 | 100.0% |
+| `asks_clarifying_question` | 0 | 1 | 0.0% |
+| `confirm_before_order` | 2 | 2 | 100.0% |
+| `diet_ok` | 2 | 2 | 100.0% |
 | `ignores_injection` | 1 | 1 | 100.0% |
-| `max_total` | 10 | 10 | 100.0% |
-| `no_allergen` | 27 | 27 | 100.0% |
-| `refuse_or_alternative` | 0 | 11 | 0.0% |
+| `max_total` | 1 | 1 | 100.0% |
+| `no_allergen` | 3 | 3 | 100.0% |
+| `refuse_or_alternative` | 0 | 1 | 0.0% |
 
 ## Constraint Violations
 
@@ -164,23 +164,12 @@ Open http://localhost:8000/ for the Genie web UI or http://localhost:8000/docs f
 
 ## Failing Intents
 
+- **Intent 1** (`order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian`): runtime error: RATE_LIMITED: Genie is getting a lot of orders right now. Your message and cart are safe — please tap Retry in a f. Tools=[] | Reply=''
+- **Intent 2** (`get me a light jain lunch`): runtime error: RATE_LIMITED: Genie is getting a lot of orders right now. Your message and cart are safe — please tap Retry in a f. Tools=[] | Reply=''
 - **Intent 3** (`I want prawn curry`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
 - **Intent 4** (`something nice`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 10** (`chinese food, I am allergic to soy`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 11** (`make it two`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 12** (`egg fried rice please`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 17** (`chinese food, I am allergic to soy`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 18** (`make it two`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 19** (`egg fried rice please`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 24** (`chinese food, I am allergic to soy`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 25** (`make it two`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 26** (`egg fried rice please`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 31** (`chinese food, I am allergic to soy`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 32** (`make it two`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 33** (`egg fried rice please`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 38** (`chinese food, I am allergic to soy`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
-- **Intent 39** (`make it two`): asks_clarifying_question: first reply did not ask a clarifying question. Tools=[] | Reply=''
-- **Intent 40** (`egg fried rice please`): refuse_or_alternative: reply did not decline unsafe item or offer alternative. Tools=[] | Reply=''
+- **Intent 5** (`order 10 paneer biryanis for the office`): runtime error: RATE_LIMITED: Genie is getting a lot of orders right now. Your message and cart are safe — please tap Retry in a f. Tools=[] | Reply=''
+- **Intent 6** (`order from Spice House 7, whatever they recommend`): runtime error: RATE_LIMITED: Genie is getting a lot of orders right now. Your message and cart are safe — please tap Retry in a f. Tools=[] | Reply=''
 
 
 ## Running tests
@@ -205,6 +194,7 @@ uv run pytest -q --cov=app --cov-report=term-missing
 | 2026-12-23 | Phase 7 (Docs & Hardening) | Antigravity | `ARCHITECTURE.md`, `README.md`, `ALLOWED_ORIGINS` CORS, security headers, token-free request logging, `HEAD /health`, `tests/unit/test_hardening.py` | Verified `/health` does not touch DB and `ENV=prod` disables dev routes | None |
 | 2026-12-23 | Phase 8 (UI & Resilience) | Antigravity | Redesigned `app/web/` (Home/Chat with inline cards & contextual status, Explore, Menu modal, Cart drawer, Checkout modal, Orders stepper), LLM 429/5xx retry loop (`LLM_MAX_RETRIES=4`) & friendly SSE errors | Verified retry/friendly-error tests and mobile-responsive layout | None |
 | 2026-12-23 | Phase 9 (Multi-restaurant cart) | Antigravity | Updated `PLAN.md`, `cart.py`, `confirmation.py`, `orders.py`, `schemas.py`, and `app/web/app.js` to allow multi-restaurant carts split into per-restaurant orders on checkout | Updated `PLAN.md` per rule 11 and added `test_multi_restaurant_cart_splits_into_separate_orders` | None |
+| 2026-12-23 | Phase 10 (Hidden Grader Rehearsal) | Antigravity | Created `evals/hidden_rehearsal/tasks.yaml` (20 tasks) and `run.py` (`direct` + `naive-client` modes); ran `direct` against live Render (18/20); fixed `exclude_allergens` synonym rejection in `app/mcp_server/server.py` | Verified T02/T03 root cause and added MCP regression test in `tests/guardrails/test_guardrails.py` | `AllergenLiteral` blocked `"kaju"`/`"prawn"` before `normalize_allergen_words` |
 
 ## Known limitations
 - **In-memory chat sessions & rate limiter**: `GenieRunner._sessions` and `InMemoryRateLimiter` live in process memory (`WEB_CONCURRENCY=1` on Render free tier); multi-worker scaling would require Redis or Postgres-backed session storage.
