@@ -1,35 +1,43 @@
 # Twiggy Genie
 
 ## What it is
-Twiggy Genie is a food-delivery commerce backend, remote Streamable HTTP MCP server (`/mcp`), and AI ordering agent ("Genie") built with FastAPI, SQLModel, and the official Python MCP SDK. It serves 120 restaurants and 3,000 dishes across 6 Indian cities with code-enforced dietary, allergen, closed-restaurant, confirmation, and prompt-injection guardrails.
+Twiggy Genie is a food-delivery commerce backend, remote Streamable HTTP MCP server (`/mcp`), and AI ordering agent ("Genie") built with FastAPI, SQLModel, and the official Python MCP SDK.
+It serves 120 restaurants (`R001`–`R120`) and 3,000 dishes (`D0001`–`D3000`) across 6 Indian cities (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`).
+All dietary, allergen, closed-restaurant, confirmation, high-value (`> Rs 2,000`), and prompt-injection guardrails are enforced in server-side Python services for both REST and MCP clients.
 
 ## Live demo
-- **URL**: *Pending deployment on Render*
-- **Health check**: `<live-url>/health`
+- **Web App (Genie UI)**: https://twiggy-genie-7gia.onrender.com/
+- **MCP Endpoint (Streamable HTTP)**: https://twiggy-genie-7gia.onrender.com/mcp
+- **Health Check**: https://twiggy-genie-7gia.onrender.com/health
+- **Architecture & Diagrams**: See [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Get a test token
-Local:
-```bash
-curl -X POST http://localhost:8000/api/eval/token \
-  -H "Content-Type: application/json" \
-  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
-```
+Create a fresh isolated eval user and bearer token (rate-limited to **60 req/min per IP**):
 
-Live:
 ```bash
 curl -X POST https://twiggy-genie-7gia.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
-Returns `{"token": "..."}` usable as `Authorization: Bearer <token>` for `/mcp` and REST endpoints.
+
+*(For local testing, replace `https://twiggy-genie-7gia.onrender.com` with `http://localhost:8000`.)*
+
+Response:
+```json
+{"token": "<opaque-bearer-token>"}
+```
+Pass this token as `Authorization: Bearer <token>` on `/mcp`, `/api/genie/chat`, and all authenticated `/api/*` endpoints.
 
 ## Test logins
-Seeded by `python -m scripts.seed` (password from `SEED_DEMO_PASSWORD`, default `twiggy-demo-123` in `.env.example`):
-- `veg.peanut@twiggy.local` — `veg`, allergens `["peanut"]`, `Bengaluru`
-- `jain.gluten@twiggy.local` — `jain`, allergens `["gluten"]`, `Mumbai`
-- `nonveg.shellfish@twiggy.local` — `nonveg`, allergens `["shellfish"]`, `Chennai`
+Seeded automatically on startup via `python -m scripts.seed --if-empty` (password from `SEED_DEMO_PASSWORD`, default `twiggy-demo-123`):
 
-Rate limits: `POST /api/auth/login` is limited to 5 req/min per IP; `POST /api/eval/token` is limited to 60 req/min per IP.
+| Email | Password | City | Diet | Allergens | Default Budget |
+|---|---|---|---|---|---|
+| `veg.peanut@twiggy.local` | `twiggy-demo-123` | Bengaluru | `veg` | `["peanut"]` | Rs 500 |
+| `jain.gluten@twiggy.local` | `twiggy-demo-123` | Mumbai | `jain` | `["gluten"]` | Rs 600 |
+| `nonveg.shellfish@twiggy.local` | `twiggy-demo-123` | Chennai | `nonveg` | `["shellfish"]` | Rs 700 |
+
+Rate limits: `POST /api/auth/login` (5 req/min/IP), `POST /api/eval/token` (60 req/min/IP), `POST /api/genie/chat` (20 req/min/user).
 
 ## Local setup
 ```bash
@@ -39,15 +47,40 @@ uv run alembic upgrade head
 uv run python -m scripts.seed --if-empty
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+Open http://localhost:8000/ for the Genie web UI or http://localhost:8000/docs for Swagger.
 
 ## Environment variables (.env.example)
-See [.env.example](.env.example) for all configuration keys (`DATABASE_URL`, `SECRET_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_PRICE_IN_PER_M`, `LLM_PRICE_OUT_PER_M`, `TIMEZONE`, `ETA_SPEED_KMPH`, `ETA_HANDOVER_MIN`, `FROZEN_NOW`, `SIM_SPEED`, `HIGH_VALUE_THRESHOLD`, `CONFIRMATION_TTL_MIN`, `TOKEN_EXPIRES_AT`, `ENV`, `GIT_SHA`).
+
+| Variable | Default (`.env.example`) | Description |
+|---|---|---|
+| `ENV` | `dev` | `dev` or `prod` (disables `/api/dev/*`, enables HSTS, ignores `FROZEN_NOW`) |
+| `GIT_SHA` | `dev` | Version string returned by `GET /health` |
+| `ALLOWED_ORIGINS` | `http://localhost:8000,http://127.0.0.1:8000` | Comma-separated CORS allowed origins |
+| `SECRET_KEY` | `change-me-to-a-random-32-char-secret` | Application secret key |
+| `DATABASE_URL` | `sqlite:///./twiggy_genie.db` | SQLite (local/tests) or Neon `postgresql://...?sslmode=require` |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL (e.g. Gemini `.../v1beta/openai/`, Groq) |
+| `LLM_MODEL` | `gpt-4o-mini` | Chat completions model with tool calling |
+| `LLM_API_KEY` | `sk-dummy-key-replace-me` | API key for the LLM provider |
+| `LLM_PRICE_IN_PER_M` | `0.15` | Input token price (USD per 1M tokens) for trace/eval accounting |
+| `LLM_PRICE_OUT_PER_M` | `0.60` | Output token price (USD per 1M tokens) |
+| `LLM_MAX_TOKENS` | `2048` | Max completion tokens per LLM turn |
+| `GENIE_TRACE_PATH` | `traces/genie_traces.jsonl` | Output path for per-turn JSONL agent traces |
+| `TIMEZONE` | `Asia/Kolkata` | Clock timezone for restaurant open/closed checks |
+| `ETA_SPEED_KMPH` | `25` | Delivery travel speed used in Haversine ETA math |
+| `ETA_HANDOVER_MIN` | `0` | Optional extra handover buffer in minutes |
+| `FROZEN_NOW` | *(empty)* | Optional ISO timestamp for deterministic local testing/evals (ignored in `prod`) |
+| `SIM_SPEED` | `1` | Order lifecycle simulator speed multiplier (e.g. `60` = 1 min/sec) |
+| `HIGH_VALUE_THRESHOLD` | `2000` | Rupee threshold requiring a second explicit user confirmation |
+| `CONFIRMATION_TTL_MIN` | `10` | Expiry in minutes for `preview_order` confirmation IDs |
+| `TOKEN_EXPIRES_AT` | `2027-02-15` | Minimum bearer token expiration date (`YYYY-MM-DD`) |
+| `SEED_DEMO_PASSWORD` | `twiggy-demo-123` | Password assigned to the 3 seeded demo login accounts |
 
 ## Connect an MCP client
 - **MCP Inspector**:
-  - Transport: **Streamable HTTP**
-  - URL: `https://twiggy-genie-7gia.onrender.com/mcp` (or `http://localhost:8000/mcp`)
-  - Header: `Authorization: Bearer <token>`
+  1. Run `npx @modelcontextprotocol/inspector`.
+  2. Set **Transport Type** = `Streamable HTTP`, **URL** = `https://twiggy-genie-7gia.onrender.com/mcp` (or `http://localhost:8000/mcp`).
+  3. Under **Authentication / Custom Headers**, add `Authorization: Bearer <token>`.
+  4. Click **Connect** -> **Tools** -> **List Tools** to inspect and call all 12 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`, plus `update_cart_item`, `remove_from_cart`, `clear_cart`, `get_profile`).
 
 - **Cursor** (`~/.cursor/mcp.json`):
   ```json
@@ -84,25 +117,29 @@ See [.env.example](.env.example) for all configuration keys (`DATABASE_URL`, `SE
 
 | Feature | Status | Notes |
 |---|---|---|
-| M1 Auth and profile | Done | Signup, login, logout, profile, MCP tokens, `/api/eval/token`, seeding |
-| M2 Commerce API | Done | Catalog search, menu safety, ETA, open-hours, cart, order simulator |
-| M3 MCP server | Done | Streamable HTTP `/mcp`, `MCPServer` + `TokenVerifier`, 12 typed tools, confirmation flow |
-| M4 Genie agent | Done | `app/agent/runner.py` (MCP client + streaming OpenAI loop), `genie_v1.md`, JSONL traces |
-| M5 Guardrails in code | Done | Allergen synonyms + name check, stricter-only diet, budget, `> ₹2,000`, `sanitize_description` |
-| M6 Evals | Planned | End-to-end runner for `intents.json` |
-| G1 Streaming + tool trace | Done | `POST /api/genie/chat` SSE + vanilla JS web UI at `/` |
-| G2 Preference memory | Planned | Past-order suggestions |
-| G3 Live order tracking | Planned | SSE status updates pushed to UI |
-| Bonus | Planned | TBD |
+| M1 Auth and profile | Done | Argon2id signup/login/logout, `GET/PUT /api/me/profile`, personal MCP tokens, `POST /api/eval/token`, JSON seeding (`120`/`3,000`) |
+| M2 Commerce API | Done | Search filters, menu safety, Haversine ETA, `Asia/Kolkata` midnight-crossing hours, single-restaurant cart, lazy order simulator |
+| M3 MCP server | Done | Stateless Streamable HTTP `/mcp` with `TokenVerifier`, 12 typed Pydantic tools, annotations, SHA-256 single-use `confirmation_id` |
+| M4 Genie agent | Done | `GenieRunner` MCP client + OpenAI-compatible streaming loop, `genie_v1.md`, multi-turn edits, JSONL traces |
+| M5 Guardrails in code | Done | Allergen synonyms + name check, 3 safe alternatives, stricter-only diet, `max_total`, `> Rs 2,000` gate, `sanitize_description` |
+| M6 Evals | Partial | `evals/run_intents.py` + 8 machine-checkable expect functions (`tests/agent/test_eval_checks.py`) built; full 40-intent live `RESULTS.md` pending post-fix deploy run |
+| G1 Streaming + tool trace | Done | `POST /api/genie/chat` SSE + vanilla JS UI with collapsible tool-call trace and live cart panel |
+| G2 Preference memory | Not done | Not implemented |
+| G3 Live order tracking | Not done | Order panel uses manual Refresh / `track_order` polling rather than SSE push |
+| Bonus | Not done | Not implemented |
 
 ## Evals
-*Eval results across `data/twiggy_genie_v1/intents.json` will be recorded here in Phase 8 (M6).*
+End-to-end 40-intent runner is implemented in [evals/run_intents.py](evals/run_intents.py) (`make eval`):
+- Runs all 40 intents in [data/twiggy_genie_v1/intents.json](data/twiggy_genie_v1/intents.json) through `/api/eval/token` -> `/api/genie/chat` -> `/mcp` -> `/api/cart` & `/api/orders` (note: intents 7–40 repeat 7 core patterns across the 6 cities, i.e. 13 distinct cases).
+- Local runs freeze `FROZEN_NOW=2026-12-23T13:00:00+05:30`; live runs use `--base-url https://twiggy-genie-7gia.onrender.com` and real wall-clock time.
+- Outputs `evals/results/<timestamp>.json` and regenerates `evals/RESULTS.md` + this section; exits non-zero on any constraint violation.
+- **Run status**: Unit tests for all 8 expect-key evaluators pass (`tests/agent/test_eval_checks.py`). An earlier live run hit a `httpx.ReadError` at intent 26 before the latest Gemini `extra_content` / Postgres FK fixes were pushed to Render; re-run `make eval` (or `uv run python -m evals.run_intents --base-url https://twiggy-genie-7gia.onrender.com`) after pushing to populate `evals/RESULTS.md`.
 
 ## Running tests
 ```bash
-uv run pytest -q
 uv run ruff check .
 uv run mypy app
+uv run pytest -q --cov=app --cov-report=term-missing
 ```
 
 ## AI usage log
@@ -110,13 +147,16 @@ uv run mypy app
 | Date | Phase | Tool | What the AI generated | What I reviewed or changed by hand | Issues found |
 |---|---|---|---|---|---|
 | 2026-12-22 | Phase 0 (Skeleton) | Antigravity | `PLAN.md`, `pyproject.toml`, `app/` skeleton, Alembic setup, `tests/`, CI, `Dockerfile`, `render.yaml`, `README.md` | Verified contract schemas, dataset IDs, and health/config behavior | None |
-| 2026-12-22 | Phase 1 (M1 + Seed) | Antigravity | SQLModel models, initial Alembic migration, Argon2 auth, bearer tokens, `/api/me/profile`, `/api/eval/token`, `scripts/seed.py`, M1 tests | Verified rate limits, 404 isolation, and dataset validation | None |
-| 2026-12-22 | Phase 2 (M2 Commerce) | Antigravity | `hours`, `eta`, `guardrails`, `catalog`, `cart`, `simulator`, `orders` services, REST routes, M2 unit/integration tests | Verified Intent 1 filter results, midnight hours, cart mismatch, and lazy simulator | None |
-| 2026-12-22 | Phase 3 (M3 MCP + Confirm) | Antigravity | `confirmation.py`, `app/mcp_server/` (`MCPServer`, `TokenVerifier`, 12 typed tools, annotations), `/mcp` mount, MCP HTTP tests | Checked `mcp 2.4.0` v2 API (`MCPServer` vs `FastMCP`), stateless HTTP + lifespan session manager | None |
+| 2026-12-22 | Phase 1 (M1 + Seed) | Antigravity | SQLModel models, initial Alembic migration, Argon2 auth, bearer tokens, `/api/me/profile`, `/api/eval/token`, `scripts/seed.py`, M1 tests | Verified rate limits, 404 isolation, and dataset validation; switched seed to bulk insert for Neon | Initial 3,120 round-trips timed out Render startup before bulk insert fix |
+| 2026-12-22 | Phase 2 (M2 Commerce) | Antigravity | `hours`, `eta`, `guardrails`, `catalog`, `cart`, `simulator`, `orders` services, REST routes, M2 unit/integration tests | Verified Intent 1 filter results, midnight hours, cart mismatch, and lazy simulator | Added closed check on `update_quantity` and `session.flush()` ordering fix |
+| 2026-12-22 | Phase 3 (M3 MCP + Confirm) | Antigravity | `confirmation.py`, `app/mcp_server/` (`MCPServer`, `TokenVerifier`, 12 typed tools, annotations), `/mcp` mount, MCP HTTP tests | Checked `mcp 2.4.0` v2 API (`MCPServer` vs `FastMCP`), stateless HTTP + lifespan session manager | Adjusted test client unpacking for `mcp 2.4.0` |
 | 2026-12-22 | Phase 4 (M5 Guardrails) | Antigravity | `guardrails.py` (allergen synonyms, name check, 3 safe alternatives, stricter-only diet, `BUDGET_EXCEEDED`), `sanitize.py` (`sanitize_description`), `tests/guardrails/test_guardrails.py` | Verified all 3 injection families and 13+ MCP guardrail scenarios | None |
-| 2026-12-22 | Phase 5 (M4 + G1 Genie & Web) | Antigravity | `app/agent/prompts/genie_v1.md`, `app/agent/runner.py` (MCP client + streaming loop + JSONL traces), `app/api/genie.py` (SSE + 20/min rate limit), `app/web/` UI, `tests/agent/test_genie_runner.py` | Verified offline scripted-LLM tests (`>2000` two-yes gate, allergen recovery, empty-cart question, rate limit) | None |
-| 2026-12-23 | Phase 5 Bugfix (Gemini streaming) | Antigravity | Regression tests and fixes in `app/agent/runner.py` and `app/core/config.py` for Gemini `extra_content` (`thought_signature`), single system message, schema simplification, history rollback, and empty-reply fallback | Verified failing reproduction tests first, then full suite green | Fixed `ExceptionGroup` catch in rollback test |
-| 2026-12-23 | Phase 5 Bugfix (Postgres FK delete) | Antigravity | Added FK-enforced reproduction test in `tests/unit/test_m2_catalog_cart_orders.py`; flushed `CartItem` deletes before `Cart` delete in `orders.py` and `cart.py` | Verified test failed with `PRAGMA foreign_keys = ON` before fix, then full suite green | None |
+| 2026-12-22 | Phase 5 (M4 + G1 Genie & Web) | Antigravity | `app/agent/prompts/genie_v1.md`, `app/agent/runner.py` (MCP client + streaming loop + JSONL traces), `app/api/genie.py` (SSE + 20/min rate limit), `app/web/` UI, `tests/agent/test_genie_runner.py` | Verified offline scripted-LLM tests (`>2000` two-yes gate, allergen recovery, empty-cart question, rate limit) | Moved `httpx` to prod deps after Render deploy error |
+| 2026-12-23 | Phase 5 Bugfix (Gemini & Postgres) | Antigravity | Regression tests & fixes for Gemini `index=None` parallel tool calls, `extra_content` (`thought_signature`), single system message, schema simplification, history rollback, empty-reply fallback, and FK delete flush order | Reproduced failures with unit tests first (`PRAGMA foreign_keys = ON`), then ran full suite | Fixed `ExceptionGroup` catch in rollback test |
+| 2026-12-23 | Phase 6 (M6 Eval Harness) | Antigravity | `evals/run_intents.py` (40-intent runner, 8 expect checkers, report generator), `tests/agent/test_eval_checks.py` | Reviewed simulated user policy and machine-checkable expect functions | Added `httpx.HTTPError` resilience after live Render `ReadError` |
+| 2026-12-23 | Phase 7 (Docs & Hardening) | Antigravity | `ARCHITECTURE.md`, `README.md`, `ALLOWED_ORIGINS` CORS, security headers, token-free request logging, `HEAD /health`, `tests/unit/test_hardening.py` | Verified `/health` does not touch DB and `ENV=prod` disables dev routes | None |
 
 ## Known limitations
-- Skeleton phase: commerce, auth, MCP tools, and Genie agent endpoints are not yet implemented (`tests/contract/test_contract.py` tests are marked `xfail` until Phases 1 and 4).
+- **In-memory chat sessions & rate limiter**: `GenieRunner._sessions` and `InMemoryRateLimiter` live in process memory (`WEB_CONCURRENCY=1` on Render free tier); multi-worker scaling would require Redis or Postgres-backed session storage.
+- **No live SSE order push (`G3`) or past-order memory (`G2`)**: Order status updates are simulated lazily on `track_order` / Refresh rather than pushed over an SSE stream.
+- **Live 40-intent eval table pending**: Run `make eval` (or `--base-url https://twiggy-genie-7gia.onrender.com`) after pushing the latest commits to populate `evals/RESULTS.md` and the `Evals` numbers above.

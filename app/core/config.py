@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     ENV: Literal["dev", "prod"] = "dev"
     GIT_SHA: str = "dev"
+    ALLOWED_ORIGINS: str = "http://localhost:8000,http://127.0.0.1:8000"
 
     DATABASE_URL: str = "sqlite:///./twiggy_genie.db"
     SECRET_KEY: str = "dev-secret-change-in-prod"
