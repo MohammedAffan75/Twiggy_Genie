@@ -26,7 +26,7 @@ def _as_utc(dt: datetime) -> datetime:
 
 def _canonical_cart_state(
     session: Session, user: User
-) -> tuple[Restaurant, list[tuple[CartItem, Dish]], str, int, list[int]]:
+) -> tuple[dict[str, Restaurant], list[tuple[CartItem, Dish]], str, int, dict[str, list[int]]]:
     cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
     if cart is None:
         raise AppError(
@@ -45,40 +45,46 @@ def _canonical_cart_state(
             status=400,
         )
 
-    rest = session.get(Restaurant, cart.restaurant_id)
-    if rest is None:
-        raise AppError(
-            code="NOT_FOUND",
-            message=f"Restaurant {cart.restaurant_id} not found",
-            hint="Clear your cart and start over.",
-            status=404,
-        )
-
-    hours.assert_restaurant_open(rest)
     profile = get_profile(session, user)
 
     pairs: list[tuple[CartItem, Dish]] = []
-    prep_list: list[int] = []
+    rest_map: dict[str, Restaurant] = {}
+    preps_by_rest: dict[str, list[int]] = {}
     total = 0
+
     for ci in sorted(cart_items, key=lambda item: item.dish_id):
         dish = session.get(Dish, ci.dish_id)
-        if dish is None or dish.restaurant_id != rest.id:
+        if dish is None:
             raise AppError(
                 code="DISH_UNAVAILABLE",
                 message=f"Dish {ci.dish_id} is no longer available",
                 hint="Remove the unavailable item from your cart.",
                 status=409,
             )
+        rest = rest_map.get(dish.restaurant_id)
+        if rest is None:
+            loaded_rest = session.get(Restaurant, dish.restaurant_id)
+            if loaded_rest is None:
+                raise AppError(
+                    code="NOT_FOUND",
+                    message=f"Restaurant {dish.restaurant_id} not found",
+                    hint="Clear your cart and start over.",
+                    status=404,
+                )
+            hours.assert_restaurant_open(loaded_rest)
+            rest = loaded_rest
+            rest_map[rest.id] = rest
+
         assert_dish_safe_for_user(dish, profile, session=session)
         total += dish.price * ci.qty
-        prep_list.append(dish.prep_minutes)
+        preps_by_rest.setdefault(rest.id, []).append(dish.prep_minutes)
         pairs.append((ci, dish))
 
-    canonical = f"{rest.id}:" + "|".join(
-        f"{ci.dish_id}:{ci.qty}:{dish.price}" for ci, dish in pairs
+    canonical = "|".join(
+        f"{dish.restaurant_id}:{ci.dish_id}:{ci.qty}:{dish.price}" for ci, dish in pairs
     )
     cart_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    return rest, pairs, cart_hash, total, prep_list
+    return rest_map, pairs, cart_hash, total, preps_by_rest
 
 
 def invalidate_user_confirmations(session: Session, user_id: str) -> None:
@@ -100,7 +106,7 @@ def preview_order(
     *,
     max_total: int | None = None,
 ) -> dict[str, Any]:
-    rest, pairs, cart_hash, total, prep_list = _canonical_cart_state(session, user)
+    rest_map, pairs, cart_hash, total, preps_by_rest = _canonical_cart_state(session, user)
     check_max_total(total, max_total)
     profile = get_profile(session, user)
     settings = get_settings()
@@ -126,6 +132,10 @@ def preview_order(
     session.commit()
 
     warnings: list[str] = []
+    if len(rest_map) > 1:
+        warnings.append(
+            f"Items from {len(rest_map)} restaurants will be placed as separate orders."
+        )
     if over_profile_budget:
         warnings.append(
             f"Total Rs {total} exceeds your profile budget of Rs {profile.default_budget}."
@@ -136,15 +146,32 @@ def preview_order(
             "and requires a second confirmation."
         )
 
-    eta_info = eta.cart_eta_breakdown(prep_list, rest.lat, rest.lng, profile.lat, profile.lng)
+    rests = list(rest_map.values())
+    primary_rest = rests[0]
+    eta_breakdowns = [
+        eta.cart_eta_breakdown(
+            preps,
+            rest_map[rid].lat,
+            rest_map[rid].lng,
+            profile.lat,
+            profile.lng,
+        )
+        for rid, preps in preps_by_rest.items()
+    ]
+    eta_info = max(eta_breakdowns, key=lambda b: int(b["total_min"]))
+    rest_label = (
+        primary_rest.name
+        if len(rests) == 1
+        else f"{primary_rest.name} + {len(rests) - 1} more"
+    )
 
     return {
         "confirmation_id": raw_id,
         "expires_at": expires_at.isoformat(),
         "restaurant": {
-            "id": rest.id,
-            "name": rest.name,
-            "city": rest.city,
+            "id": primary_rest.id,
+            "name": rest_label,
+            "city": primary_rest.city,
         },
         "items": [
             {
@@ -155,6 +182,8 @@ def preview_order(
                 "line_total": dish.price * ci.qty,
                 "veg_type": dish.veg_type,
                 "allergens": list(dish.allergens),
+                "restaurant_id": dish.restaurant_id,
+                "restaurant_name": rest_map[dish.restaurant_id].name,
             }
             for ci, dish in pairs
         ],

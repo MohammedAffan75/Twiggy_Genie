@@ -484,25 +484,7 @@ async function mutateCartAdd(dishId, quantity, btnEl = null) {
     renderMenuBody();
     toast("Added to your cart!", "success");
   } catch (err) {
-    if (err.code === "CART_RESTAURANT_MISMATCH") {
-      if (confirm(`${err.message}\n\nClear your existing cart and add this item instead?`)) {
-        try {
-          await api("/api/cart", { method: "DELETE" });
-          const fresh = await api("/api/cart/items", {
-            method: "POST",
-            body: JSON.stringify({ dish_id: dishId, quantity }),
-          });
-          state.cart = fresh;
-          renderAllCarts();
-          renderMenuBody();
-          toast("Started a new cart with this item!", "success");
-        } catch (err2) {
-          toast(err2.message, "error");
-        }
-      }
-    } else {
-      toast(err.message, "error");
-    }
+    toast(err.message, "error");
   } finally {
     state.inFlight.delete(lockKey);
     if (btnEl) btnEl.disabled = false;
@@ -560,10 +542,12 @@ function buildCartMarkup(cart, { compact = false } = {}) {
       </div>`;
   }
 
+  const multiRest = new Set(items.map((it) => it.restaurant_id).filter(Boolean)).size > 1;
   const rows = items.map((it) => `
     <div class="cart-item-row">
       <div class="cart-item-info">
         <div class="cart-item-name">${esc(it.name)}</div>
+        ${multiRest && it.restaurant_name ? `<div class="muted small-text">${esc(it.restaurant_name)}</div>` : ""}
         <div class="cart-item-price">${rupee(it.unit_price)} × ${it.qty} = <strong>${rupee(it.line_total)}</strong></div>
       </div>
       <div class="qty-control">

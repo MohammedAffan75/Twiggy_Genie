@@ -62,17 +62,25 @@ def view_cart(session: Session, user: User) -> dict[str, Any]:
     ).all()
     dish_map = {d.id: d for d in dishes}
 
+    rest_ids = sorted({d.restaurant_id for d in dishes})
+    rests = session.exec(
+        select(Restaurant).where(Restaurant.id.in_(rest_ids))  # type: ignore[attr-defined]
+    ).all()
+    rest_map = {r.id: r for r in rests}
+    primary_rest = rest_map.get(cart.restaurant_id) or (rests[0] if rests else rest)
+
     out_items: list[dict[str, Any]] = []
-    prep_list: list[int] = []
+    preps_by_rest: dict[str, list[int]] = {}
     total = 0
 
     for item in items:
         dish = dish_map.get(item.dish_id)
         if dish is None:
             continue
+        item_rest = rest_map.get(dish.restaurant_id)
         line_total = dish.price * item.qty
         total += line_total
-        prep_list.append(dish.prep_minutes)
+        preps_by_rest.setdefault(dish.restaurant_id, []).append(dish.prep_minutes)
         out_items.append(
             {
                 "dish_id": dish.id,
@@ -81,20 +89,42 @@ def view_cart(session: Session, user: User) -> dict[str, Any]:
                 "unit_price": dish.price,
                 "line_total": line_total,
                 "prep_minutes": dish.prep_minutes,
+                "restaurant_id": dish.restaurant_id,
+                "restaurant_name": item_rest.name if item_rest else dish.restaurant_id,
             }
         )
 
-    cart_eta = eta.cart_eta_breakdown(
-        prep_list, rest.lat, rest.lng, profile.lat, profile.lng
+    eta_breakdowns = [
+        eta.cart_eta_breakdown(
+            preps,
+            rest_map[rid].lat,
+            rest_map[rid].lng,
+            profile.lat,
+            profile.lng,
+        )
+        for rid, preps in preps_by_rest.items()
+        if rid in rest_map
+    ]
+    cart_eta = (
+        max(eta_breakdowns, key=lambda b: int(b["total_min"]))
+        if eta_breakdowns
+        else eta.cart_eta_breakdown(
+            [], primary_rest.lat, primary_rest.lng, profile.lat, profile.lng
+        )
+    )
+    rest_label = (
+        primary_rest.name
+        if len(rest_map) <= 1
+        else f"{primary_rest.name} + {len(rest_map) - 1} more"
     )
     return {
         "cart_id": cart.id,
         "restaurant": {
-            "id": rest.id,
-            "name": rest.name,
-            "city": rest.city,
-            "is_open_now": hours.is_open_now(rest),
-            "open_hours": rest.open_hours,
+            "id": primary_rest.id,
+            "name": rest_label,
+            "city": primary_rest.city,
+            "is_open_now": all(hours.is_open_now(r) for r in rest_map.values()),
+            "open_hours": primary_rest.open_hours,
         },
         "items": out_items,
         "total": total,
@@ -152,14 +182,6 @@ def add_item(
 
     now_utc: datetime = eta.now()
     cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
-
-    if cart is not None and cart.restaurant_id != rest.id:
-        raise AppError(
-            code="CART_RESTAURANT_MISMATCH",
-            message=f"Your cart already has items from {cart.restaurant_id}",
-            hint="Clear your cart or start a new cart before adding from another restaurant.",
-            status=409,
-        )
 
     existing_item = (
         session.exec(
@@ -263,11 +285,17 @@ def update_quantity(
         remaining = session.exec(select(CartItem).where(CartItem.cart_id == cart.id)).first()
         if remaining is None:
             session.delete(cart)
+        else:
+            rem_dish = session.get(Dish, remaining.dish_id)
+            if rem_dish is not None and cart.restaurant_id != rem_dish.restaurant_id:
+                cart.restaurant_id = rem_dish.restaurant_id
+                session.add(cart)
     else:
-        rest = session.get(Restaurant, cart.restaurant_id)
+        dish = session.get(Dish, dish_id)
+        rest_id = dish.restaurant_id if dish is not None else cart.restaurant_id
+        rest = session.get(Restaurant, rest_id)
         if rest is not None:
             hours.assert_restaurant_open(rest)
-        dish = session.get(Dish, dish_id)
         if dish is not None:
             profile = get_profile(session, user)
             req_diet = normalize_diet(diet) if diet is not None else None

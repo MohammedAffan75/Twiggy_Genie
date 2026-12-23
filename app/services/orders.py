@@ -77,12 +77,12 @@ def _serialize_order(session: Session, order: Order) -> dict[str, Any]:
     }
 
 
-def create_order_from_cart(
+def create_orders_from_cart(
     session: Session,
     user: User,
     *,
     max_total: int | None = None,
-) -> Order:
+) -> list[Order]:
     cart = session.exec(select(Cart).where(Cart.user_id == user.id)).first()
     if cart is None:
         raise AppError(
@@ -101,89 +101,106 @@ def create_order_from_cart(
             status=400,
         )
 
-    rest = session.get(Restaurant, cart.restaurant_id)
-    if rest is None:
-        raise AppError(
-            code="NOT_FOUND",
-            message=f"Restaurant {cart.restaurant_id} not found",
-            hint="Clear your cart and start over.",
-            status=404,
-        )
-
-    hours.assert_restaurant_open(rest)
     profile = get_profile(session, user)
-
-    prep_list: list[int] = []
-    order_items_to_create: list[OrderItem] = []
-    total = 0
+    grouped: dict[str, list[tuple[CartItem, Dish]]] = {}
+    rest_map: dict[str, Restaurant] = {}
+    grand_total = 0
 
     for ci in cart_items:
         dish = session.get(Dish, ci.dish_id)
-        if dish is None or dish.restaurant_id != rest.id:
+        if dish is None:
             raise AppError(
                 code="DISH_UNAVAILABLE",
                 message=f"Dish {ci.dish_id} is no longer available",
                 hint="Remove the unavailable item from your cart.",
                 status=409,
             )
+        rest = rest_map.get(dish.restaurant_id)
+        if rest is None:
+            loaded_rest = session.get(Restaurant, dish.restaurant_id)
+            if loaded_rest is None:
+                raise AppError(
+                    code="NOT_FOUND",
+                    message=f"Restaurant {dish.restaurant_id} not found",
+                    hint="Clear your cart and start over.",
+                    status=404,
+                )
+            hours.assert_restaurant_open(loaded_rest)
+            rest = loaded_rest
+            rest_map[rest.id] = rest
+
         assert_dish_safe_for_user(dish, profile, session=session)
-        line_total = dish.price * ci.qty
-        total += line_total
-        prep_list.append(dish.prep_minutes)
-        order_items_to_create.append(
-            OrderItem(
-                order_id="",
-                dish_id=dish.id,
-                dish_name=dish.name,
-                qty=ci.qty,
-                unit_price=dish.price,
-                line_total=line_total,
+        grand_total += dish.price * ci.qty
+        grouped.setdefault(rest.id, []).append((ci, dish))
+
+    check_max_total(grand_total, max_total)
+
+    placed_at = _as_utc(eta.now())
+    created_orders: list[Order] = []
+
+    for rid, pairs in grouped.items():
+        rest = rest_map[rid]
+        prep_list = [d.prep_minutes for _, d in pairs]
+        rest_total = sum(d.price * ci.qty for ci, d in pairs)
+        eta_info = eta.cart_eta_breakdown(prep_list, rest.lat, rest.lng, profile.lat, profile.lng)
+
+        order = Order(
+            user_id=user.id,
+            restaurant_id=rest.id,
+            status="PLACED",
+            total=rest_total,
+            address_snapshot=profile.address,
+            city_snapshot=profile.city,
+            lat_snapshot=profile.lat,
+            lng_snapshot=profile.lng,
+            prep_minutes=int(eta_info["prep_min"]),
+            travel_minutes=int(eta_info["travel_min"]),
+            eta_minutes=int(eta_info["total_min"]),
+            placed_at=placed_at,
+        )
+        session.add(order)
+        session.flush()
+
+        for ci, dish in pairs:
+            session.add(
+                OrderItem(
+                    order_id=order.id,
+                    dish_id=dish.id,
+                    dish_name=dish.name,
+                    qty=ci.qty,
+                    unit_price=dish.price,
+                    line_total=dish.price * ci.qty,
+                )
+            )
+
+        session.add(
+            OrderEvent(
+                order_id=order.id,
+                from_status=None,
+                to_status="PLACED",
+                occurred_at=placed_at,
+                note="Order placed",
             )
         )
-
-    check_max_total(total, max_total)
-
-    eta_info = eta.cart_eta_breakdown(prep_list, rest.lat, rest.lng, profile.lat, profile.lng)
-    placed_at = _as_utc(eta.now())
-
-    order = Order(
-        user_id=user.id,
-        restaurant_id=rest.id,
-        status="PLACED",
-        total=total,
-        address_snapshot=profile.address,
-        city_snapshot=profile.city,
-        lat_snapshot=profile.lat,
-        lng_snapshot=profile.lng,
-        prep_minutes=int(eta_info["prep_min"]),
-        travel_minutes=int(eta_info["travel_min"]),
-        eta_minutes=int(eta_info["total_min"]),
-        placed_at=placed_at,
-    )
-    session.add(order)
-    session.flush()
-
-    for oi in order_items_to_create:
-        oi.order_id = order.id
-        session.add(oi)
-
-    session.add(
-        OrderEvent(
-            order_id=order.id,
-            from_status=None,
-            to_status="PLACED",
-            occurred_at=placed_at,
-            note="Order placed",
-        )
-    )
+        created_orders.append(order)
 
     for ci in cart_items:
         session.delete(ci)
     session.flush()
     session.delete(cart)
     session.commit()
-    session.refresh(order)
-    return order
+    for order in created_orders:
+        session.refresh(order)
+    return created_orders
+
+
+def create_order_from_cart(
+    session: Session,
+    user: User,
+    *,
+    max_total: int | None = None,
+) -> Order:
+    return create_orders_from_cart(session, user, max_total=max_total)[0]
 
 
 def get_order(session: Session, user: User, order_id: str) -> dict[str, Any]:

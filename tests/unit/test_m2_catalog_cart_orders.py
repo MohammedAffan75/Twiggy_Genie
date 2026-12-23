@@ -166,19 +166,19 @@ def test_cart_guardrails_mismatch_qty_and_closed_at_place(
         )
         assert bad_qty.status_code == 422
 
-        # Different restaurant -> CART_RESTAURANT_MISMATCH (409)
-        # Find an open restaurant in Bengaluru other than R001
+        # Different restaurant -> allowed in same cart, then removable cleanly
         other_rest = client.get("/api/restaurants", headers=headers).json()["restaurants"]
         other_dish_id = next(
             r["matching_dishes"][0]["id"] for r in other_rest if r["id"] != "R001"
         )
-        mismatch = client.post(
+        multi_add = client.post(
             "/api/cart/items",
             json={"dish_id": other_dish_id, "quantity": 1},
             headers=headers,
         )
-        assert mismatch.status_code == 409
-        assert mismatch.json()["code"] == "CART_RESTAURANT_MISMATCH"
+        assert multi_add.status_code == 200
+        assert len(multi_add.json()["items"]) == 2
+        assert client.delete(f"/api/cart/items/{other_dish_id}", headers=headers).status_code == 200
 
         # Closed restaurant at add -> RESTAURANT_CLOSED (R013 has is_open=false)
         closed_add = client.post(
@@ -316,3 +316,45 @@ def test_fk_enforced_clear_cart_and_place_order_delete_items_before_cart(
         )
         assert placed.status_code == 201
         assert placed.json()["status"] == "PLACED"
+
+
+def test_multi_restaurant_cart_splits_into_separate_orders(
+    client: TestClient, session: Session
+) -> None:
+    seed_database(session)
+    headers = _eval_headers(client, diet="veg", city="Bengaluru", budget=1000)
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        other_rest = client.get("/api/restaurants", headers=headers).json()["restaurants"]
+        other_dish_id = next(
+            r["matching_dishes"][0]["id"] for r in other_rest if r["id"] != "R001"
+        )
+        assert (
+            client.post(
+                "/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/cart/items", json={"dish_id": other_dish_id, "quantity": 1}, headers=headers
+            ).status_code
+            == 200
+        )
+
+        prev = client.post("/api/orders/preview", headers=headers)
+        assert prev.status_code == 200
+        assert len(prev.json()["items"]) == 2
+        assert any("separate orders" in w.lower() for w in prev.json()["warnings"])
+
+        placed = client.post(
+            "/api/orders",
+            json={"confirmation_id": prev.json()["confirmation_id"]},
+            headers=headers,
+        )
+        assert placed.status_code == 201
+
+        all_orders = client.get("/api/orders", headers=headers).json()
+        assert len(all_orders) == 2
+        assert {o["restaurant_id"] for o in all_orders} != {"R001"}
+        assert client.get("/api/cart", headers=headers).json()["items"] == []

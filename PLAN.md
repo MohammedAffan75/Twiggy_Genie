@@ -131,8 +131,7 @@ Fetch a restaurant's menu, filtered by the user's diet/allergens by default (wit
   }
   ```
 
-#### 3. `add_to_cart`
-Add or update a dish in the user's active single-restaurant cart. Enforces open-restaurant, diet, and allergen guardrails in code.
+- **3. `add_to_cart`**: Add or update a dish in the user's active cart (supports dishes from multiple restaurants; checkout splits into one order per restaurant). Enforces open-restaurant, diet, and allergen guardrails in code.
 
 - **Input schema**:
   | Param | Type | Required | Default | Constraints / Enum |
@@ -424,14 +423,7 @@ All tables are defined with SQLModel + Alembic migrations, compatible with both 
 | `prep_minutes` | `INTEGER` | `NOT NULL` |
 | `rating` | `DOUBLE PRECISION` | `NOT NULL` |
 
-### `carts`
-| Field | Type | Constraints / Notes |
-|---|---|---|
-| `id` | `VARCHAR(36)` (UUID) | PK |
-| `user_id` | `VARCHAR(36)` | FK -> `users.id`, `UNIQUE`, `NOT NULL` (one active cart per user) |
-| `restaurant_id` | `VARCHAR(16)` | FK -> `restaurants.id`, `NOT NULL` |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
-| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` |
+| `carts` | `id`, `user_id` (unique), `restaurant_id` (primary restaurant), `created_at`, `updated_at` |
 
 ### `cart_items`
 | Field | Type | Constraints / Notes |
@@ -637,7 +629,7 @@ LLM system prompts are soft instructions: they can be forgotten in long multi-tu
 | Allergen block | `guardrails.check_dish_safety` (called in `add_to_cart`, `preview_order`, `place_order`) | `ALLERGEN_CONFLICT` | `test_block_allergen_in_add_to_cart` |
 | Diet block (`veg`, `jain`, `eggetarian`) | `guardrails.check_dish_safety` | `DIET_CONFLICT` | `test_block_diet_violation` |
 | Closed restaurant (`is_open=false` or outside `open_hours`) | `hours.assert_restaurant_open` | `RESTAURANT_CLOSED` | `test_block_closed_and_midnight_hours` |
-| Single-restaurant cart | `cart.add_to_cart` | `DIFFERENT_RESTAURANT` | `test_single_restaurant_cart_conflict` |
+| Multi-restaurant cart | Allowed in one active cart; `place_order` splits into one `Order` per restaurant | Removed `CART_RESTAURANT_MISMATCH` |
 | Budget exceeded warning / check | `orders.preview_order` (`exceeds_budget` flag) & `guardrails.check_budget` | `BUDGET_EXCEEDED` (when enforced) | `test_budget_flag_on_preview` |
 | High-value `> ₹2,000` second confirmation | `confirmation.consume_confirmation` | `HIGH_VALUE_CONFIRMATION_REQUIRED` | `test_high_value_requires_second_confirm` |
 | Missing / expired / reused / cart-changed `confirmation_id` | `confirmation.consume_confirmation` | `INVALID_CONFIRMATION` / `CONFIRMATION_EXPIRED` / `CART_MODIFIED` | `test_confirmation_ttl_single_use_and_cart_hash` |

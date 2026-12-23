@@ -97,6 +97,8 @@ class CartItemOut(BaseModel):
     unit_price: int
     line_total: int
     prep_minutes: int
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
 
 
 class CartRestaurantOut(BaseModel):
@@ -132,6 +134,8 @@ class PreviewItemOut(BaseModel):
     line_total: int
     veg_type: str
     allergens: list[str]
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
 
 
 class PreviewOrderOut(BaseModel):
