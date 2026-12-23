@@ -22,4 +22,4 @@ seed:
 	uv run python -m scripts.seed --if-empty
 
 eval:
-	uv run python -m evals.run_eval
+	uv run python -m evals.run_intents
