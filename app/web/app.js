@@ -1003,14 +1003,20 @@ async function sendChat(text, { isRetry = false } = {}) {
           accumulatedText += payload.delta || "";
           wrap.dataset.rawText = accumulatedText;
           bubble.innerHTML = renderRichText(accumulatedText);
-        } else if (ev === "tool_result") {
+        } else if (ev === "tool_call") {
           stepCount += 1;
           details.classList.remove("hidden");
-          summary.textContent = `Activity (${stepCount})`;
+          summary.textContent = `Tool calls (${stepCount})`;
           const step = document.createElement("div");
           step.className = "trace-step";
-          const friendly = FRIENDLY_TOOL_LABELS[payload.name] || "Completed step";
-          step.innerHTML = `<span class="trace-dot ${payload.ok ? "" : "warn"}"></span><span>${esc(friendly)} — ${esc(payload.summary)}</span>`;
+          step.innerHTML = `<span class="trace-dot"></span><code>-> ${esc(payload.name)}(${esc(JSON.stringify(payload.args || {}))})</code>`;
+          details.appendChild(step);
+        } else if (ev === "tool_result") {
+          details.classList.remove("hidden");
+          const step = document.createElement("div");
+          step.className = "trace-step";
+          const code = payload.code || (payload.ok ? "OK" : "ERROR");
+          step.innerHTML = `<span class="trace-dot ${payload.ok ? "" : "warn"}"></span><span><code>&lt;- ${esc(payload.name)} [${esc(code)}]</code> ${esc(payload.summary)}</span>`;
           details.appendChild(step);
           if (payload.ok && payload.data) renderInlineCards(cardsWrap, payload.name, payload.data);
           if (payload.name === "place_order" && payload.ok) {
