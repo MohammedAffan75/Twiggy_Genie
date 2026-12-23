@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import uuid4
@@ -6,15 +7,16 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from openai import APIConnectionError, APIStatusError, AuthenticationError, RateLimitError
 from pydantic import BaseModel, Field
 
 from app.agent.runner import genie_runner
-from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import get_current_user, rate_limiter
 from app.models.user import User
 
 router = APIRouter(tags=["genie"])
+logger = logging.getLogger("twiggy.genie")
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -25,6 +27,63 @@ class ChatRequest(BaseModel):
 
 def _format_sse(event: str, data: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _friendly_llm_error(exc: BaseException) -> dict[str, object]:
+    """Map upstream exceptions to calm, user-friendly SSE error payloads."""
+    if isinstance(exc, RateLimitError) or (
+        isinstance(exc, APIStatusError) and exc.status_code == 429
+    ):
+        return {
+            "code": "RATE_LIMITED",
+            "message": (
+                "Genie is getting a lot of orders right now. "
+                "Your message and cart are safe — please tap Retry in a few seconds."
+            ),
+            "retryable": True,
+            "hint": "Wait a moment and retry, or browse restaurants directly in Explore.",
+        }
+    if isinstance(exc, AuthenticationError) or (
+        isinstance(exc, APIStatusError) and exc.status_code in (401, 403)
+    ):
+        return {
+            "code": "SERVICE_UNAVAILABLE",
+            "message": (
+                "Our AI assistant is temporarily unavailable. "
+                "You can still browse menus and order directly from the Explore tab."
+            ),
+            "retryable": False,
+            "hint": "Check LLM credentials on the server.",
+        }
+    if isinstance(exc, APIConnectionError):
+        return {
+            "code": "NETWORK_ERROR",
+            "message": (
+                "We had trouble reaching our AI assistant. "
+                "Your cart hasn't changed — please try again."
+            ),
+            "retryable": True,
+            "hint": "Check your connection and tap Retry.",
+        }
+    if isinstance(exc, APIStatusError) and exc.status_code == 404:
+        return {
+            "code": "SERVICE_UNAVAILABLE",
+            "message": (
+                "Our AI assistant is temporarily out for maintenance. "
+                "Please browse menus and order from Explore in the meantime."
+            ),
+            "retryable": False,
+            "hint": "Verify the configured LLM model endpoint.",
+        }
+    return {
+        "code": "ASSISTANT_ERROR",
+        "message": (
+            "Something unexpected happened while preparing your reply. "
+            "Your cart is untouched — please try sending that again."
+        ),
+        "retryable": True,
+        "hint": "Tap Retry or try rephrasing your request.",
+    }
 
 
 @router.post("/api/genie/chat")
@@ -60,18 +119,8 @@ async def genie_chat(
             root: BaseException = exc
             while isinstance(root, BaseExceptionGroup) and root.exceptions:
                 root = root.exceptions[0]
-            settings = get_settings()
-            yield _format_sse(
-                "error",
-                {
-                    "code": "LLM_ERROR",
-                    "message": (
-                        f"{type(root).__name__}: {root} "
-                        f"(base_url={settings.LLM_BASE_URL}, model={settings.LLM_MODEL})"
-                    ),
-                    "hint": "Check LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY configuration.",
-                },
-            )
+            logger.warning("Genie chat error type=%s", type(root).__name__)
+            yield _format_sse("error", _friendly_llm_error(root))
 
     return StreamingResponse(
         event_stream(),

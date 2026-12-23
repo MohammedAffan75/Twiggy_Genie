@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -10,12 +11,15 @@ import httpx
 from fastapi import FastAPI
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, RateLimitError
 
 from app.core.config import get_settings
 
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "genie_v1.md"
 MAX_TOOL_CALLS_PER_TURN = 10
+LLM_MAX_RETRIES = 4
+LLM_RETRY_BASE_SEC = 1.5
+_CARD_TOOLS = {"search_restaurants", "get_menu", "preview_order", "place_order", "track_order"}
 _CART_MUTATING_TOOLS = {
     "add_to_cart",
     "update_cart_item",
@@ -23,6 +27,69 @@ _CART_MUTATING_TOOLS = {
     "clear_cart",
     "place_order",
 }
+
+
+def _tool_status_message(name: str, args: dict[str, Any]) -> str:
+    if name == "search_restaurants":
+        bits: list[str] = []
+        if args.get("cuisine"):
+            bits.append(str(args["cuisine"]))
+        elif args.get("query"):
+            bits.append(f"“{args['query']}”")
+        if args.get("max_price"):
+            bits.append(f"under ₹{args['max_price']}")
+        if args.get("spice_min"):
+            bits.append("spicy picks")
+        elif args.get("spice_max") is not None:
+            bits.append("mild picks")
+        detail = f" ({', '.join(bits)})" if bits else ""
+        return f"Searching restaurants & sorting dishes{detail}..."
+    if name == "get_menu":
+        return "Browsing the menu & checking allergen safety..."
+    if name == "add_to_cart":
+        return "Checking safety & adding to your cart..."
+    if name == "update_cart_item":
+        return "Updating item quantity in your cart..."
+    if name == "remove_from_cart":
+        return "Removing item from your cart..."
+    if name == "clear_cart":
+        return "Clearing your cart..."
+    if name == "view_cart":
+        return "Reviewing your cart & ETA..."
+    if name == "preview_order":
+        return "Calculating total, ETA & preparing your preview..."
+    if name == "place_order":
+        return "Placing your order securely..."
+    if name == "track_order":
+        return "Checking live order status..."
+    if name == "cancel_order":
+        return "Updating your order cancellation..."
+    if name == "get_profile":
+        return "Checking your dietary preferences..."
+    return "Working on your request..."
+
+
+def _retry_delay_sec(exc: BaseException, attempt: int) -> float:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None) if response is not None else None
+    if headers is not None:
+        raw = headers.get("retry-after") or headers.get("Retry-After")
+        if raw is not None:
+            try:
+                parsed = float(raw)
+                if 0 < parsed <= 15.0:
+                    return parsed
+            except (TypeError, ValueError):
+                pass
+    return float(min(10.0, LLM_RETRY_BASE_SEC * (2**attempt)))
+
+
+def _is_retryable_llm_error(exc: BaseException) -> bool:
+    if isinstance(exc, (RateLimitError, APIConnectionError)):
+        return True
+    if isinstance(exc, APIStatusError):
+        return exc.status_code in (429, 500, 502, 503, 504)
+    return False
 
 
 def load_system_prompt(profile: dict[str, Any]) -> str:
@@ -186,6 +253,10 @@ class GenieRunner:
         final_reply_parts: list[str] = []
 
         async with self._open_mcp(bearer_token=bearer_token, app=app) as mcp_sess:
+            yield {
+                "event": "status",
+                "data": {"message": "Understanding your request & dietary preferences..."},
+            }
             tools_res = await mcp_sess.list_tools()
             openai_tools = mcp_tools_to_openai_tools(list(tools_res.tools))
 
@@ -214,15 +285,45 @@ class GenieRunner:
 
             tool_calls_used = 0
             while True:
-                stream = await llm_client.chat.completions.create(
-                    model=settings.LLM_MODEL,
-                    messages=messages,
-                    tools=openai_tools,
-                    temperature=0,
-                    max_tokens=settings.LLM_MAX_TOKENS,
-                    stream=True,
-                    stream_options={"include_usage": True},
-                )
+                if tool_calls_used == 0:
+                    yield {
+                        "event": "status",
+                        "data": {"message": "Finding the best safe options for you..."},
+                    }
+                else:
+                    yield {
+                        "event": "status",
+                        "data": {"message": "Putting together your recommendation..."},
+                    }
+
+                stream: Any = None
+                for attempt in range(LLM_MAX_RETRIES + 1):
+                    try:
+                        stream = await llm_client.chat.completions.create(
+                            model=settings.LLM_MODEL,
+                            messages=messages,
+                            tools=openai_tools,
+                            temperature=0,
+                            max_tokens=settings.LLM_MAX_TOKENS,
+                            stream=True,
+                            stream_options={"include_usage": True},
+                        )
+                        break
+                    except Exception as exc:
+                        if not _is_retryable_llm_error(exc) or attempt >= LLM_MAX_RETRIES:
+                            raise
+                        delay = _retry_delay_sec(exc, attempt)
+                        yield {
+                            "event": "status",
+                            "data": {
+                                "message": (
+                                    "Our kitchen assistant is busy right now — "
+                                    f"retrying smoothly ({attempt + 1}/{LLM_MAX_RETRIES})..."
+                                ),
+                                "retrying": True,
+                            },
+                        }
+                        await asyncio.sleep(delay)
 
                 assistant_text_chunks: list[str] = []
                 tool_calls_acc: dict[int, dict[str, Any]] = {}
@@ -335,12 +436,24 @@ class GenieRunner:
                     except json.JSONDecodeError:
                         parsed_args = {}
 
+                    yield {
+                        "event": "status",
+                        "data": {"message": _tool_status_message(fn_name, parsed_args)},
+                    }
                     yield {"event": "tool_call", "data": {"name": fn_name, "args": parsed_args}}
                     mcp_res = await mcp_sess.call_tool(fn_name, parsed_args)
                     ok, code, summary, payload = _parse_tool_result(mcp_res)
+                    tr_data: dict[str, Any] = {
+                        "name": fn_name,
+                        "ok": ok,
+                        "code": code,
+                        "summary": summary,
+                    }
+                    if ok and fn_name in _CARD_TOOLS:
+                        tr_data["data"] = payload
                     yield {
                         "event": "tool_result",
-                        "data": {"name": fn_name, "ok": ok, "code": code, "summary": summary},
+                        "data": tr_data,
                     }
                     tool_traces.append(
                         {"name": fn_name, "args": parsed_args, "ok": ok, "code": code}

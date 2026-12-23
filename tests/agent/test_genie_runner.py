@@ -3,12 +3,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
+from openai import APIConnectionError, RateLimitError
 from sqlmodel import Session
 
 from app.agent.runner import GenieRunner
+from app.api.genie import _friendly_llm_error
 from app.core.config import get_settings
 from scripts.seed import seed_database
 
@@ -496,3 +499,69 @@ async def test_genie_empty_llm_reply_emits_non_empty_response(
     reply = "".join(e["data"]["delta"] for e in events if e["event"] == "token")
     assert len(reply.strip()) > 0
     get_settings.cache_clear()
+
+
+async def test_genie_retries_rate_limit_and_emits_contextual_status(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    async def _no_sleep(_sec: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.agent.runner.asyncio.sleep", _no_sleep)
+
+    token, uid = _eval_token(client)
+    runner = GenieRunner()
+
+    class _RateLimitThenOkLLM(ScriptedFakeLLM):
+        async def create(self, **kwargs: Any) -> Any:
+            if len(self.calls) == 0:
+                self.calls.append(kwargs["messages"])
+                req = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+                resp = httpx.Response(429, request=req, headers={"retry-after": "1"})
+                raise RateLimitError("rate limited", response=resp, body=None)
+            return await super().create(**kwargs)
+
+    def handler(_msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+        if step == 2:
+            return _tool_chunks("c1", "search_restaurants", {"max_price": 300, "spice_min": 4})
+        return _text_chunks("Found great spicy veg picks under Rs 300!")
+
+    events = await _collect(
+        runner.run_turn(
+            session_id="s_retry_429",
+            user_id=uid,
+            bearer_token=token,
+            user_message="spicy veg under 300",
+            app=test_app,
+            llm_client=_RateLimitThenOkLLM(handler),
+        )
+    )
+    statuses = [e["data"]["message"] for e in events if e["event"] == "status"]
+    assert any("retrying" in s.lower() for s in statuses)
+    assert any("searching restaurants" in s.lower() for s in statuses)
+    reply = "".join(e["data"]["delta"] for e in events if e["event"] == "token")
+    assert "spicy veg" in reply.lower()
+    get_settings.cache_clear()
+
+
+def test_friendly_llm_error_hides_technical_details() -> None:
+    req = httpx.Request("POST", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    err_429 = RateLimitError(
+        "Rate limit exceeded for gemini-4-hydrogen",
+        response=httpx.Response(429, request=req),
+        body=None,
+    )
+    out_429 = _friendly_llm_error(err_429)
+    assert out_429["code"] == "RATE_LIMITED"
+    assert out_429["retryable"] is True
+    assert "generativelanguage" not in str(out_429["message"])
+    assert "429" not in str(out_429["message"])
+
+    err_net = APIConnectionError(request=req)
+    out_net = _friendly_llm_error(err_net)
+    assert out_net["code"] == "NETWORK_ERROR"
+    assert out_net["retryable"] is True
