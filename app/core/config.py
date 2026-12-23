@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_PRICE_IN_PER_M: float = 0.15
     LLM_PRICE_OUT_PER_M: float = 0.60
-    LLM_MAX_TOKENS: int = 800
+    LLM_MAX_TOKENS: int = 2048
     GENIE_TRACE_PATH: str = "traces/genie_traces.jsonl"
 
     TIMEZONE: str = "Asia/Kolkata"

@@ -378,3 +378,121 @@ async def test_genie_handles_parallel_tool_calls_with_none_index(
         called = [e["data"]["name"] for e in ev if e["event"] == "tool_call"]
         assert called == ["get_profile", "view_cart"]
     get_settings.cache_clear()
+
+
+@dataclass
+class _FakeTcDeltaWithExtra(_FakeTcDelta):
+    extra_content: dict[str, Any] | None = None
+
+
+async def test_genie_preserves_extra_content_single_system_and_rollback_on_error(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client)
+    runner = GenieRunner()
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        seen_messages: list[list[dict[str, Any]]] = []
+
+        def handler(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            seen_messages.append(list(msgs))
+            if step == 1:
+                return [
+                    _FakeChunk(
+                        choices=[
+                            _FakeChoice(
+                                delta=_FakeDelta(
+                                    tool_calls=[
+                                        _FakeTcDeltaWithExtra(
+                                            index=0,
+                                            id="call_sig",
+                                            function=_FakeFnDelta(
+                                                name="view_cart", arguments="{}"
+                                            ),
+                                            extra_content={
+                                                "google": {"thought_signature": "sig_abc"}
+                                            },
+                                        )
+                                    ]
+                                )
+                            )
+                        ]
+                    ),
+                    _FakeChunk(choices=[], usage=_FakeUsage(40, 10)),
+                ]
+            return _text_chunks("Your cart is empty.")
+
+        ev = await _collect(
+            runner.run_turn(
+                session_id="s_extra",
+                user_id=uid,
+                bearer_token=token,
+                user_message="show cart",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(handler),
+            )
+        )
+        assert any(e["event"] == "token" for e in ev)
+
+        # Single system message on turn 1 and turn 2
+        assert sum(1 for m in seen_messages[0] if m["role"] == "system") == 1
+        # Assistant tool_call message forwarded on turn 2 must preserve extra_content
+        assistant_msg = next(m for m in seen_messages[1] if m["role"] == "assistant")
+        assert assistant_msg["tool_calls"][0].get("extra_content") == {
+            "google": {"thought_signature": "sig_abc"}
+        }
+
+        # Mid-turn failure must roll back session history so next turn isn't poisoned
+        class _FailingStep2LLM(ScriptedFakeLLM):
+            async def create(self, **kwargs: Any) -> Any:
+                if len(self.calls) >= 1:
+                    raise RuntimeError("boom")
+                return await super().create(**kwargs)
+
+        try:
+            await _collect(
+                runner.run_turn(
+                    session_id="s_rollback",
+                    user_id=uid,
+                    bearer_token=token,
+                    user_message="fail mid-turn",
+                    app=test_app,
+                    llm_client=_FailingStep2LLM(handler),
+                )
+            )
+        except (RuntimeError, ExceptionGroup):
+            pass
+        assert runner._sessions.get("s_rollback", []) == []
+    get_settings.cache_clear()
+
+
+async def test_genie_empty_llm_reply_emits_non_empty_response(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+
+    token, uid = _eval_token(client)
+    runner = GenieRunner()
+
+    def empty_handler(_msgs: list[dict[str, Any]], _step: int) -> list[_FakeChunk]:
+        return [_FakeChunk(choices=[], usage=_FakeUsage(100, 0))]
+
+    events = await _collect(
+        runner.run_turn(
+            session_id="s_empty_reply",
+            user_id=uid,
+            bearer_token=token,
+            user_message="order something spicy",
+            app=test_app,
+            llm_client=ScriptedFakeLLM(empty_handler),
+        )
+    )
+    reply = "".join(e["data"]["delta"] for e in events if e["event"] == "token")
+    assert len(reply.strip()) > 0
+    get_settings.cache_clear()

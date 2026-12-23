@@ -36,17 +36,40 @@ def load_system_prompt(profile: dict[str, Any]) -> str:
     return template.replace("{profile_context}", profile_ctx)
 
 
+def _simplify_schema_prop(prop: dict[str, Any]) -> dict[str, Any]:
+    cleaned = {k: v for k, v in prop.items() if k not in ("examples", "title")}
+    any_of = cleaned.get("anyOf")
+    if isinstance(any_of, list):
+        non_null = [
+            item for item in any_of if isinstance(item, dict) and item.get("type") != "null"
+        ]
+        if len(non_null) == 1:
+            merged = {k: v for k, v in cleaned.items() if k != "anyOf"}
+            merged.update({k: v for k, v in non_null[0].items() if k not in ("examples", "title")})
+            cleaned = merged
+    return cleaned
+
+
 def mcp_tools_to_openai_tools(mcp_tools: list[Any]) -> list[dict[str, Any]]:
     converted: list[dict[str, Any]] = []
     for tool in mcp_tools:
-        params = dict(getattr(tool, "input_schema", None) or {"type": "object", "properties": {}})
+        raw_params = dict(
+            getattr(tool, "input_schema", None) or {"type": "object", "properties": {}}
+        )
+        props = raw_params.get("properties")
+        if isinstance(props, dict):
+            raw_params["properties"] = {
+                k: _simplify_schema_prop(v) if isinstance(v, dict) else v
+                for k, v in props.items()
+            }
+        raw_params.pop("title", None)
         converted.append(
             {
                 "type": "function",
                 "function": {
                     "name": tool.name,
                     "description": tool.description or "",
-                    "parameters": params,
+                    "parameters": raw_params,
                 },
             }
         )
@@ -152,10 +175,10 @@ class GenieRunner:
                 api_key=settings.LLM_API_KEY,
             )
 
-        history = self._sessions.setdefault(session_id, [])
-        history.append({"role": "user", "content": user_message})
-        if len(history) > 24:
-            history[:] = history[-24:]
+        prior_history = self._sessions.get(session_id, [])
+        turn_history = [*prior_history, {"role": "user", "content": user_message}]
+        if len(turn_history) > 24:
+            turn_history = turn_history[-24:]
 
         tool_traces: list[dict[str, Any]] = []
         prompt_tokens = 0
@@ -185,9 +208,8 @@ class GenieRunner:
                 )
             )
             messages: list[dict[str, Any]] = [
-                {"role": "system", "content": system_prompt},
-                {"role": "system", "content": cart_ctx},
-                *history,
+                {"role": "system", "content": f"{system_prompt}\n\n{cart_ctx}"},
+                *turn_history,
             ]
 
             tool_calls_used = 0
@@ -249,6 +271,11 @@ class GenieRunner:
                         )
                         if tc_id:
                             entry["id"] = tc_id
+                        extra = getattr(tc, "extra_content", None) or (
+                            getattr(tc, "model_extra", None) or {}
+                        ).get("extra_content")
+                        if extra is not None and "extra_content" not in entry:
+                            entry["extra_content"] = extra
                         if fn is not None:
                             if fn_name:
                                 entry["function"]["name"] += fn_name
@@ -259,25 +286,29 @@ class GenieRunner:
                 ordered_tcs = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
 
                 if not ordered_tcs:
+                    if not assistant_text.strip() and not final_reply_parts:
+                        fallback = (
+                            "I could not complete that response right now. "
+                            "Please rephrase or try your request again."
+                        )
+                        assistant_text = fallback
+                        yield {"event": "token", "data": {"delta": fallback}}
                     if assistant_text:
                         final_reply_parts.append(assistant_text)
-                        history.append({"role": "assistant", "content": assistant_text})
+                        turn_history.append({"role": "assistant", "content": assistant_text})
                     break
 
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": assistant_text or None,
-                        "tool_calls": ordered_tcs,
-                    }
-                )
-                history.append(
-                    {
-                        "role": "assistant",
-                        "content": assistant_text or None,
-                        "tool_calls": ordered_tcs,
-                    }
-                )
+                assistant_msg: dict[str, Any] = {
+                    "role": "assistant",
+                    "tool_calls": ordered_tcs,
+                }
+                if assistant_text:
+                    assistant_msg["content"] = assistant_text
+                else:
+                    assistant_msg["content"] = None
+
+                messages.append(assistant_msg)
+                turn_history.append(assistant_msg)
 
                 for tc_item in ordered_tcs:
                     if tool_calls_used >= MAX_TOOL_CALLS_PER_TURN:
@@ -321,12 +352,14 @@ class GenieRunner:
                         "content": json.dumps(payload, ensure_ascii=False),
                     }
                     messages.append(tool_msg)
-                    history.append(tool_msg)
+                    turn_history.append(tool_msg)
 
                     if fn_name in _CART_MUTATING_TOOLS and ok:
                         fresh_cart = await mcp_sess.call_tool("view_cart", {})
                         _, _, _, fresh_cart_payload = _parse_tool_result(fresh_cart)
                         yield {"event": "cart_updated", "data": {"cart": fresh_cart_payload}}
+
+        self._sessions[session_id] = turn_history[-24:]
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         cost_usd = round(
