@@ -179,6 +179,7 @@ def create_order_from_cart(
 
     for ci in cart_items:
         session.delete(ci)
+    session.flush()
     session.delete(cart)
     session.commit()
     session.refresh(order)

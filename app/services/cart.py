@@ -304,6 +304,7 @@ def clear_cart(session: Session, user: User) -> dict[str, Any]:
         items = session.exec(select(CartItem).where(CartItem.cart_id == cart.id)).all()
         for item in items:
             session.delete(item)
+        session.flush()
         session.delete(cart)
         _invalidate_confirmations(session, user.id)
         session.commit()

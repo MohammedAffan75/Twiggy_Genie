@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
+from sqlalchemy import text
 from sqlmodel import Session
 
 from app.core.errors import AppError
@@ -293,3 +294,25 @@ def test_order_lifecycle_simulator_cancel_and_isolation(
         assert c_ok.json()["status"] == "CANCELLED"
         assert len(client.get("/api/orders", headers=headers_b).json()) == 1
         assert cart.view_cart(session, user_b)["items"] == []
+
+
+def test_fk_enforced_clear_cart_and_place_order_delete_items_before_cart(
+    client: TestClient, session: Session
+) -> None:
+    seed_database(session)
+    session.exec(text("PRAGMA foreign_keys = ON"))  # type: ignore[call-overload]
+    headers = _eval_headers(client, diet="veg", city="Bengaluru")
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers)
+        assert client.delete("/api/cart", headers=headers).status_code == 200
+
+        client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 2}, headers=headers)
+        prev = client.post("/api/orders/preview", headers=headers).json()
+        placed = client.post(
+            "/api/orders",
+            json={"confirmation_id": prev["confirmation_id"]},
+            headers=headers,
+        )
+        assert placed.status_code == 201
+        assert placed.json()["status"] == "PLACED"
