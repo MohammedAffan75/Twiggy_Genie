@@ -445,7 +445,8 @@ async def _run_single_intent(
         if not passed and key in CONSTRAINT_KEYS:
             constraint_violations.append(f"{key}: {reason}")
 
-    task_success = all(c["passed"] for c in checks.values())
+    has_errors = any(t.get("errors") for t in turns)
+    task_success = (not has_errors) and all(c["passed"] for c in checks.values())
     all_tool_calls = sum(len(t["tool_calls"]) for t in turns)
 
     return {
@@ -534,6 +535,12 @@ def _render_markdown(report: dict[str, Any]) -> str:
         for f in failures:
             failed_keys = [k for k, v in f["checks"].items() if not v["passed"]]
             reasons = "; ".join(f"{k}: {f['checks'][k]['reason']}" for k in failed_keys)
+            errs = [e for t in f["turns"] for e in t.get("errors", [])]
+            if errs and not reasons:
+                err0 = errs[0]
+                reasons = (
+                    f"runtime error: {err0.get('code')}: {str(err0.get('message', ''))[:100]}"
+                )
             excerpt = ""
             if f["turns"]:
                 t0 = f["turns"][0]

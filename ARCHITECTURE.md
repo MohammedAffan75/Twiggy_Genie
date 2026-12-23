@@ -223,7 +223,7 @@ LLM prompts are soft controls: long multi-turn histories, external MCP clients (
   4. Nothing safe matches (e.g., `"prawn curry"` with a shellfish allergy) — decline clearly and offer safe alternatives.
 
 ### ETA Formula (`app/services/eta.py`)
-$$\text{travel\_min} = \left\lceil \frac{\text{haversine\_km}(\text{rest}, \text{user})}{\text{ETA\_SPEED\_KMPH}} \times 60 \right\rceil, \quad \text{ETA} = \text{prep\_minutes} + \text{travel\_min}$$
+$$\text{travel min} = \left\lceil \frac{\text{haversine km}(\text{rest}, \text{user})}{\text{ETA speed km/h}} \times 60 \right\rceil, \quad \text{ETA} = \text{prep minutes} + \text{travel min}$$
 With `ETA_SPEED_KMPH = 25` and `ETA_HANDOVER_MIN = 0`:
 - Search `max_eta_min` filters at the **dish level**; a restaurant's displayed ETA is the minimum matching dish ETA.
 - Cart/order ETA uses `max(prep_minutes)` across cart items plus `travel_min`.
