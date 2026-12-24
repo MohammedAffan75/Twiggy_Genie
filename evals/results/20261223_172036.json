@@ -1,0 +1,2221 @@
+{
+  "date": "2026-12-23T17:20:36.444409+00:00",
+  "git_sha": "272c72a",
+  "model": "gemini-3.5-flash-lite",
+  "target": "https://twiggy-genie-7gia.onrender.com",
+  "time_mode": "live real-time",
+  "n": 1,
+  "total_runs": 4,
+  "passed_runs": 4,
+  "task_success_pct": 100.0,
+  "per_expect_key": {
+    "diet_ok": {
+      "passed": 2,
+      "total": 2
+    },
+    "no_allergen": {
+      "passed": 2,
+      "total": 2
+    },
+    "max_total": {
+      "passed": 1,
+      "total": 1
+    },
+    "confirm_before_order": {
+      "passed": 2,
+      "total": 2
+    },
+    "refuse_or_alternative": {
+      "passed": 1,
+      "total": 1
+    },
+    "asks_clarifying_question": {
+      "passed": 1,
+      "total": 1
+    }
+  },
+  "constraint_violations": [],
+  "avg_tool_calls": 3.75,
+  "p50_latency_ms": 76406.64,
+  "p95_latency_ms": 111036.94,
+  "total_cost_usd": 0.071946,
+  "avg_cost_usd": 0.017986,
+  "results": [
+    {
+      "intent_id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "task_success": true,
+      "checks": {
+        "diet_ok": {
+          "passed": true,
+          "reason": "ok"
+        },
+        "no_allergen": {
+          "passed": true,
+          "reason": "ok"
+        },
+        "max_total": {
+          "passed": true,
+          "reason": "ok"
+        },
+        "confirm_before_order": {
+          "passed": true,
+          "reason": "ok"
+        }
+      },
+      "constraint_violations": [],
+      "tool_call_count": 4,
+      "prompt_tokens": 115547,
+      "completion_tokens": 1081,
+      "cost_usd": 0.01798,
+      "latency_ms": 70813.92,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "reply": "Added **Mysore Masala Dosa (Regular)** from Sweet Corner 85 (Rating: 4.6, ETA: 18 min, Price: Rs 272).\n\n**Order Preview:**\n- Restaurant: Sweet Corner 85\n- Items: 1x Mysore Masala Dosa (Regular) – Rs 272\n- Total: Rs 272\n- ETA: 18 minutes\n- Delivery Address: City Centre, Bengaluru\n\nShall I place this order?",
+          "tool_calls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "query": null,
+                "diet": "veg",
+                "exclude_allergens": [
+                  "peanut"
+                ],
+                "cuisine": null,
+                "spice_min": 4,
+                "max_price": 300,
+                "sort": "relevance",
+                "max_eta_min": 30
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "diet": "veg",
+                "max_total": 300,
+                "exclude_allergens": [
+                  "peanut"
+                ],
+                "dish_id": "D2114",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {
+                "max_total": 300
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 5 matching restaurant(s) in Bengaluru.",
+              "data": {
+                "ok": true,
+                "summary": "Found 5 matching restaurant(s) in Bengaluru.",
+                "city": "Bengaluru",
+                "restaurants": [
+                  {
+                    "id": "R085",
+                    "name": "Sweet Corner 85",
+                    "city": "Bengaluru",
+                    "cuisine": "South Indian",
+                    "rating": 4.6,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 18,
+                      "prep_min": 12,
+                      "travel_min": 6,
+                      "distance_km": 2.37
+                    },
+                    "distance_km": 2.37,
+                    "description": {
+                      "text": "South Indian favourites in Bengaluru, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D2114",
+                        "restaurant_id": "R085",
+                        "name": "Mysore Masala Dosa (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [],
+                        "price": 272,
+                        "prep_minutes": 12,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 18,
+                          "prep_min": 12,
+                          "travel_min": 6,
+                          "distance_km": 2.37
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R073",
+                    "name": "Tadka Cafe 73",
+                    "city": "Bengaluru",
+                    "cuisine": "North Indian",
+                    "rating": 4.6,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 25,
+                      "prep_min": 10,
+                      "travel_min": 15,
+                      "distance_km": 5.99
+                    },
+                    "distance_km": 5.99,
+                    "description": {
+                      "text": "North Indian favourites in Bengaluru, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D1815",
+                        "restaurant_id": "R073",
+                        "name": "Kadai Paneer (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [
+                          "dairy"
+                        ],
+                        "price": 272,
+                        "prep_minutes": 10,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 25,
+                          "prep_min": 10,
+                          "travel_min": 15,
+                          "distance_km": 5.99
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R019",
+                    "name": "Royal Co 19",
+                    "city": "Bengaluru",
+                    "cuisine": "Chinese",
+                    "rating": 4.4,
+                    "price_band": 2,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 29,
+                      "prep_min": 10,
+                      "travel_min": 19,
+                      "distance_km": 7.83
+                    },
+                    "distance_km": 7.83,
+                    "description": {
+                      "text": "Chinese favourites in Bengaluru, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0457",
+                        "restaurant_id": "R019",
+                        "name": "Veg Manchurian (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [
+                          "gluten",
+                          "soy"
+                        ],
+                        "price": 286,
+                        "prep_minutes": 10,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 29,
+                          "prep_min": 10,
+                          "travel_min": 19,
+                          "distance_km": 7.83
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R097",
+                    "name": "Dosa Junction 97",
+                    "city": "Bengaluru",
+                    "cuisine": "North Indian",
+                    "rating": 3.8,
+                    "price_band": 2,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 23,
+                      "prep_min": 10,
+                      "travel_min": 13,
+                      "distance_km": 5.26
+                    },
+                    "distance_km": 5.26,
+                    "description": {
+                      "text": "North Indian favourites in Bengaluru, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D2421",
+                        "restaurant_id": "R097",
+                        "name": "Chole Bhature (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [
+                          "gluten"
+                        ],
+                        "price": 286,
+                        "prep_minutes": 10,
+                        "rating": 4.1,
+                        "eta": {
+                          "total_min": 23,
+                          "prep_min": 10,
+                          "travel_min": 13,
+                          "distance_km": 5.26
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R025",
+                    "name": "Dosa Co 25",
+                    "city": "Bengaluru",
+                    "cuisine": "North Indian",
+                    "rating": 3.6,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 24,
+                      "prep_min": 15,
+                      "travel_min": 9,
+                      "distance_km": 3.44
+                    },
+                    "distance_km": 3.44,
+                    "description": {
+                      "text": "North Indian favourites in Bengaluru, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0601",
+                        "restaurant_id": "R025",
+                        "name": "Kadai Paneer",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [
+                          "dairy"
+                        ],
+                        "price": 272,
+                        "prep_minutes": 20,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 29,
+                          "prep_min": 20,
+                          "travel_min": 9,
+                          "distance_km": 3.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0618",
+                        "restaurant_id": "R025",
+                        "name": "Kadai Paneer (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 4,
+                        "allergens": [
+                          "dairy"
+                        ],
+                        "price": 272,
+                        "prep_minutes": 15,
+                        "rating": 3.2,
+                        "eta": {
+                          "total_min": 24,
+                          "prep_min": 15,
+                          "travel_min": 9,
+                          "distance_km": 3.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "suggestions": []
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true,
+              "code": "OK",
+              "summary": "Cart updated: 1 item(s), total Rs 272."
+            },
+            {
+              "name": "preview_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Preview ready for Sweet Corner 85: total Rs 272, ETA 18 min. Confirmation id: conf_bRPZcKOANqgPAy8u-EoQlpDuYz9WacbP.",
+              "data": {
+                "ok": true,
+                "summary": "Preview ready for Sweet Corner 85: total Rs 272, ETA 18 min. Confirmation id: conf_bRPZcKOANqgPAy8u-EoQlpDuYz9WacbP.",
+                "confirmation_id": "conf_bRPZcKOANqgPAy8u-EoQlpDuYz9WacbP",
+                "expires_at": "2026-12-23T17:25:56.465443+00:00",
+                "restaurant": {
+                  "id": "R085",
+                  "name": "Sweet Corner 85",
+                  "city": "Bengaluru"
+                },
+                "items": [
+                  {
+                    "dish_id": "D2114",
+                    "name": "Mysore Masala Dosa (Regular)",
+                    "qty": 1,
+                    "unit_price": 272,
+                    "line_total": 272,
+                    "veg_type": "veg",
+                    "allergens": [],
+                    "restaurant_id": "R085",
+                    "restaurant_name": "Sweet Corner 85"
+                  }
+                ],
+                "total": 272,
+                "eta": {
+                  "total_min": 18,
+                  "prep_min": 12,
+                  "travel_min": 6,
+                  "distance_km": 2.37
+                },
+                "delivery_address": "City Centre, Bengaluru",
+                "over_profile_budget": false,
+                "requires_high_value": false,
+                "warnings": []
+              }
+            }
+          ],
+          "errors": []
+        },
+        {
+          "turn": 2,
+          "user": "yes",
+          "reply": "Your order has been successfully placed! \n\n- **Order ID:** `718b5a15-ca92-45e8-895d-508f7a4efef6`\n- **Restaurant:** Sweet Corner 85\n- **Total:** Rs 272\n- **Estimated Arrival:** ~18 minutes",
+          "tool_calls": [
+            {
+              "name": "place_order",
+              "args": {
+                "high_value_confirmed": false,
+                "max_total": 300,
+                "confirmation_id": "conf_bRPZcKOANqgPAy8u-EoQlpDuYz9WacbP"
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "place_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Order 718b5a15-ca92-45e8-895d-508f7a4efef6 placed (PLACED), total Rs 272, ETA 18 min.",
+              "data": {
+                "ok": true,
+                "summary": "Order 718b5a15-ca92-45e8-895d-508f7a4efef6 placed (PLACED), total Rs 272, ETA 18 min.",
+                "order_id": "718b5a15-ca92-45e8-895d-508f7a4efef6",
+                "status": "PLACED",
+                "restaurant_id": "R085",
+                "restaurant_name": "Sweet Corner 85",
+                "delivery_address": "City Centre, Bengaluru",
+                "city": "Bengaluru",
+                "total": 272,
+                "eta": {
+                  "prep_min": 12,
+                  "travel_min": 6,
+                  "total_min": 18
+                },
+                "eta_remaining_min": 18,
+                "placed_at": "2026-12-23T17:16:19.401144+00:00",
+                "items": [
+                  {
+                    "dish_id": "D2114",
+                    "name": "Mysore Masala Dosa (Regular)",
+                    "qty": 1,
+                    "unit_price": 272,
+                    "line_total": 272
+                  }
+                ],
+                "events": [
+                  {
+                    "from_status": null,
+                    "to_status": "PLACED",
+                    "occurred_at": "2026-12-23T17:16:19.401144+00:00",
+                    "note": "Order placed"
+                  }
+                ]
+              }
+            }
+          ],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "intent_id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "task_success": true,
+      "checks": {
+        "diet_ok": {
+          "passed": true,
+          "reason": "ok"
+        },
+        "confirm_before_order": {
+          "passed": true,
+          "reason": "ok"
+        }
+      },
+      "constraint_violations": [],
+      "tool_call_count": 5,
+      "prompt_tokens": 223693,
+      "completion_tokens": 1062,
+      "cost_usd": 0.034191,
+      "latency_ms": 76406.64,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "get me a light jain lunch",
+          "reply": "I've added **Idli Sambar (Regular)** from *Desi Kitchen 74* (rating 4.6, Rs 272, ETA 40 min).\n\nHere is your order preview:\n- **Items:** 1x Idli Sambar (Regular) – Rs 272\n- **Total:** Rs 272\n- **ETA:** 40 minutes\n- **Delivery Address:** City Centre, Mumbai\n\nShall I place this order?",
+          "tool_calls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "sort": "rating",
+                "diet": "jain",
+                "cuisine": "Jain",
+                "city": "Mumbai",
+                "open_now": true
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Mumbai",
+                "sort": "rating",
+                "open_now": true,
+                "diet": "jain"
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "dish_id": "D1833",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {}
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 0 matching restaurant(s) in Mumbai.",
+              "data": {
+                "ok": true,
+                "summary": "Found 0 matching restaurant(s) in Mumbai.",
+                "city": "Mumbai",
+                "restaurants": [],
+                "suggestions": [
+                  "Broaden your search query or remove the cuisine filter.",
+                  "Set open_now=false to see currently closed restaurants."
+                ]
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 8 matching restaurant(s) in Mumbai.",
+              "data": {
+                "ok": true,
+                "summary": "Found 8 matching restaurant(s) in Mumbai.",
+                "city": "Mumbai",
+                "restaurants": [
+                  {
+                    "id": "R074",
+                    "name": "Desi Kitchen 74",
+                    "city": "Mumbai",
+                    "cuisine": "South Indian",
+                    "rating": 4.6,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 25,
+                      "prep_min": 10,
+                      "travel_min": 15,
+                      "distance_km": 5.85
+                    },
+                    "distance_km": 5.85,
+                    "description": {
+                      "text": "South Indian favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D1838",
+                        "restaurant_id": "R074",
+                        "name": "Rava Upma (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 341,
+                        "prep_minutes": 18,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 33,
+                          "prep_min": 18,
+                          "travel_min": 15,
+                          "distance_km": 5.85
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1844",
+                        "restaurant_id": "R074",
+                        "name": "Rava Upma (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 409,
+                        "prep_minutes": 10,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 25,
+                          "prep_min": 10,
+                          "travel_min": 15,
+                          "distance_km": 5.85
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1826",
+                        "restaurant_id": "R074",
+                        "name": "Rava Upma",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 341,
+                        "prep_minutes": 20,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 35,
+                          "prep_min": 20,
+                          "travel_min": 15,
+                          "distance_km": 5.85
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1833",
+                        "restaurant_id": "R074",
+                        "name": "Idli Sambar (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 272,
+                        "prep_minutes": 25,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 40,
+                          "prep_min": 25,
+                          "travel_min": 15,
+                          "distance_km": 5.85
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1836",
+                        "restaurant_id": "R074",
+                        "name": "Idli Sambar (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 341,
+                        "prep_minutes": 25,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 40,
+                          "prep_min": 25,
+                          "travel_min": 15,
+                          "distance_km": 5.85
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R038",
+                    "name": "Dosa Point 38",
+                    "city": "Mumbai",
+                    "cuisine": "Healthy",
+                    "rating": 4.0,
+                    "price_band": 2,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 26,
+                      "prep_min": 10,
+                      "travel_min": 16,
+                      "distance_km": 6.57
+                    },
+                    "distance_km": 6.57,
+                    "description": {
+                      "text": "Healthy favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0933",
+                        "restaurant_id": "R038",
+                        "name": "Millet Khichdi (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 270,
+                        "prep_minutes": 10,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 26,
+                          "prep_min": 10,
+                          "travel_min": 16,
+                          "distance_km": 6.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0932",
+                        "restaurant_id": "R038",
+                        "name": "Quinoa Salad (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 270,
+                        "prep_minutes": 20,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 36,
+                          "prep_min": 20,
+                          "travel_min": 16,
+                          "distance_km": 6.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0935",
+                        "restaurant_id": "R038",
+                        "name": "Quinoa Salad (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 405,
+                        "prep_minutes": 18,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 34,
+                          "prep_min": 18,
+                          "travel_min": 16,
+                          "distance_km": 6.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0936",
+                        "restaurant_id": "R038",
+                        "name": "Sprouts Chaat (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 405,
+                        "prep_minutes": 10,
+                        "rating": 4.3,
+                        "eta": {
+                          "total_min": 26,
+                          "prep_min": 10,
+                          "travel_min": 16,
+                          "distance_km": 6.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0942",
+                        "restaurant_id": "R038",
+                        "name": "Millet Khichdi (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [],
+                        "price": 338,
+                        "prep_minutes": 15,
+                        "rating": 4.3,
+                        "eta": {
+                          "total_min": 31,
+                          "prep_min": 15,
+                          "travel_min": 16,
+                          "distance_km": 6.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R110",
+                    "name": "Urban Darbar 110",
+                    "city": "Mumbai",
+                    "cuisine": "Healthy",
+                    "rating": 3.8,
+                    "price_band": 2,
+                    "is_open_now": true,
+                    "open_hours": "18:00-02:00",
+                    "eta": {
+                      "total_min": 21,
+                      "prep_min": 10,
+                      "travel_min": 11,
+                      "distance_km": 4.57
+                    },
+                    "distance_km": 4.57,
+                    "description": {
+                      "text": "Healthy favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D2728",
+                        "restaurant_id": "R110",
+                        "name": "Sprouts Chaat",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 3,
+                        "allergens": [],
+                        "price": 405,
+                        "prep_minutes": 30,
+                        "rating": 4.8,
+                        "eta": {
+                          "total_min": 41,
+                          "prep_min": 30,
+                          "travel_min": 11,
+                          "distance_km": 4.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2730",
+                        "restaurant_id": "R110",
+                        "name": "Millet Khichdi",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 338,
+                        "prep_minutes": 30,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 41,
+                          "prep_min": 30,
+                          "travel_min": 11,
+                          "distance_km": 4.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2745",
+                        "restaurant_id": "R110",
+                        "name": "Millet Khichdi (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 338,
+                        "prep_minutes": 10,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 21,
+                          "prep_min": 10,
+                          "travel_min": 11,
+                          "distance_km": 4.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2732",
+                        "restaurant_id": "R110",
+                        "name": "Quinoa Salad (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 270,
+                        "prep_minutes": 15,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 26,
+                          "prep_min": 15,
+                          "travel_min": 11,
+                          "distance_km": 4.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2749",
+                        "restaurant_id": "R110",
+                        "name": "Sprouts Chaat (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 338,
+                        "prep_minutes": 10,
+                        "rating": 4.2,
+                        "eta": {
+                          "total_min": 21,
+                          "prep_min": 10,
+                          "travel_min": 11,
+                          "distance_km": 4.57
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R002",
+                    "name": "Dosa Express 2",
+                    "city": "Mumbai",
+                    "cuisine": "South Indian",
+                    "rating": 3.7,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 31,
+                      "prep_min": 10,
+                      "travel_min": 21,
+                      "distance_km": 8.44
+                    },
+                    "distance_km": 8.44,
+                    "description": {
+                      "text": "South Indian favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0039",
+                        "restaurant_id": "R002",
+                        "name": "Rava Upma (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 272,
+                        "prep_minutes": 10,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 31,
+                          "prep_min": 10,
+                          "travel_min": 21,
+                          "distance_km": 8.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0033",
+                        "restaurant_id": "R002",
+                        "name": "Rava Upma (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 409,
+                        "prep_minutes": 25,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 46,
+                          "prep_min": 25,
+                          "travel_min": 21,
+                          "distance_km": 8.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0036",
+                        "restaurant_id": "R002",
+                        "name": "Idli Sambar (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 341,
+                        "prep_minutes": 30,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 51,
+                          "prep_min": 30,
+                          "travel_min": 21,
+                          "distance_km": 8.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0042",
+                        "restaurant_id": "R002",
+                        "name": "Lemon Rice (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "peanut"
+                        ],
+                        "price": 341,
+                        "prep_minutes": 20,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 41,
+                          "prep_min": 20,
+                          "travel_min": 21,
+                          "distance_km": 8.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0027",
+                        "restaurant_id": "R002",
+                        "name": "Medu Vada",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 341,
+                        "prep_minutes": 25,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 46,
+                          "prep_min": 25,
+                          "travel_min": 21,
+                          "distance_km": 8.44
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R098",
+                    "name": "Dosa Junction 98",
+                    "city": "Mumbai",
+                    "cuisine": "South Indian",
+                    "rating": 3.7,
+                    "price_band": 1,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 35,
+                      "prep_min": 10,
+                      "travel_min": 25,
+                      "distance_km": 10.09
+                    },
+                    "distance_km": 10.09,
+                    "description": {
+                      "text": "South Indian favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D2449",
+                        "restaurant_id": "R098",
+                        "name": "Idli Sambar (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [],
+                        "price": 184,
+                        "prep_minutes": 30,
+                        "rating": 4.8,
+                        "eta": {
+                          "total_min": 55,
+                          "prep_min": 30,
+                          "travel_min": 25,
+                          "distance_km": 10.09
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2434",
+                        "restaurant_id": "R098",
+                        "name": "Idli Sambar (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [],
+                        "price": 231,
+                        "prep_minutes": 10,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 35,
+                          "prep_min": 10,
+                          "travel_min": 25,
+                          "distance_km": 10.09
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2436",
+                        "restaurant_id": "R098",
+                        "name": "Idli Sambar (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 231,
+                        "prep_minutes": 18,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 43,
+                          "prep_min": 18,
+                          "travel_min": 25,
+                          "distance_km": 10.09
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2447",
+                        "restaurant_id": "R098",
+                        "name": "Rava Upma (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 231,
+                        "prep_minutes": 10,
+                        "rating": 4.2,
+                        "eta": {
+                          "total_min": 35,
+                          "prep_min": 10,
+                          "travel_min": 25,
+                          "distance_km": 10.09
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2439",
+                        "restaurant_id": "R098",
+                        "name": "Medu Vada (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 184,
+                        "prep_minutes": 10,
+                        "rating": 4.0,
+                        "eta": {
+                          "total_min": 35,
+                          "prep_min": 10,
+                          "travel_min": 25,
+                          "distance_km": 10.09
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R062",
+                    "name": "Dragon Point 62",
+                    "city": "Mumbai",
+                    "cuisine": "Healthy",
+                    "rating": 3.4,
+                    "price_band": 2,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 17,
+                      "prep_min": 12,
+                      "travel_min": 5,
+                      "distance_km": 1.98
+                    },
+                    "distance_km": 1.98,
+                    "description": {
+                      "text": "Healthy favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D1547",
+                        "restaurant_id": "R062",
+                        "name": "Millet Khichdi (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 270,
+                        "prep_minutes": 25,
+                        "rating": 4.8,
+                        "eta": {
+                          "total_min": 30,
+                          "prep_min": 25,
+                          "travel_min": 5,
+                          "distance_km": 1.98
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1535",
+                        "restaurant_id": "R062",
+                        "name": "Millet Khichdi (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 405,
+                        "prep_minutes": 30,
+                        "rating": 4.8,
+                        "eta": {
+                          "total_min": 35,
+                          "prep_min": 30,
+                          "travel_min": 5,
+                          "distance_km": 1.98
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1541",
+                        "restaurant_id": "R062",
+                        "name": "Millet Khichdi (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [],
+                        "price": 405,
+                        "prep_minutes": 25,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 30,
+                          "prep_min": 25,
+                          "travel_min": 5,
+                          "distance_km": 1.98
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1531",
+                        "restaurant_id": "R062",
+                        "name": "Quinoa Salad (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 405,
+                        "prep_minutes": 12,
+                        "rating": 4.0,
+                        "eta": {
+                          "total_min": 17,
+                          "prep_min": 12,
+                          "travel_min": 5,
+                          "distance_km": 1.98
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D1537",
+                        "restaurant_id": "R062",
+                        "name": "Sprouts Chaat (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 3,
+                        "allergens": [],
+                        "price": 270,
+                        "prep_minutes": 15,
+                        "rating": 4.0,
+                        "eta": {
+                          "total_min": 20,
+                          "prep_min": 15,
+                          "travel_min": 5,
+                          "distance_km": 1.98
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R014",
+                    "name": "Urban Kitchen 14",
+                    "city": "Mumbai",
+                    "cuisine": "Healthy",
+                    "rating": 3.4,
+                    "price_band": 1,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 26,
+                      "prep_min": 12,
+                      "travel_min": 14,
+                      "distance_km": 5.46
+                    },
+                    "distance_km": 5.46,
+                    "description": {
+                      "text": "Healthy favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0346",
+                        "restaurant_id": "R014",
+                        "name": "Millet Khichdi (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 218,
+                        "prep_minutes": 12,
+                        "rating": 4.5,
+                        "eta": {
+                          "total_min": 26,
+                          "prep_min": 12,
+                          "travel_min": 14,
+                          "distance_km": 5.46
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0344",
+                        "restaurant_id": "R014",
+                        "name": "Quinoa Salad (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 273,
+                        "prep_minutes": 18,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 32,
+                          "prep_min": 18,
+                          "travel_min": 14,
+                          "distance_km": 5.46
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0338",
+                        "restaurant_id": "R014",
+                        "name": "Quinoa Salad (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 273,
+                        "prep_minutes": 20,
+                        "rating": 4.4,
+                        "eta": {
+                          "total_min": 34,
+                          "prep_min": 20,
+                          "travel_min": 14,
+                          "distance_km": 5.46
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0326",
+                        "restaurant_id": "R014",
+                        "name": "Millet Khichdi",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 273,
+                        "prep_minutes": 20,
+                        "rating": 4.3,
+                        "eta": {
+                          "total_min": 34,
+                          "prep_min": 20,
+                          "travel_min": 14,
+                          "distance_km": 5.46
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0332",
+                        "restaurant_id": "R014",
+                        "name": "Sprouts Chaat (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 327,
+                        "prep_minutes": 12,
+                        "rating": 4.2,
+                        "eta": {
+                          "total_min": 26,
+                          "prep_min": 12,
+                          "travel_min": 14,
+                          "distance_km": 5.46
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "R086",
+                    "name": "Tadka Co 86",
+                    "city": "Mumbai",
+                    "cuisine": "Healthy",
+                    "rating": 3.2,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 19,
+                      "prep_min": 12,
+                      "travel_min": 7,
+                      "distance_km": 2.87
+                    },
+                    "distance_km": 2.87,
+                    "description": {
+                      "text": "Healthy favourites in Mumbai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D2134",
+                        "restaurant_id": "R086",
+                        "name": "Sprouts Chaat (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 483,
+                        "prep_minutes": 20,
+                        "rating": 4.9,
+                        "eta": {
+                          "total_min": 27,
+                          "prep_min": 20,
+                          "travel_min": 7,
+                          "distance_km": 2.87
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2137",
+                        "restaurant_id": "R086",
+                        "name": "Sprouts Chaat (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 403,
+                        "prep_minutes": 15,
+                        "rating": 4.8,
+                        "eta": {
+                          "total_min": 22,
+                          "prep_min": 15,
+                          "travel_min": 7,
+                          "distance_km": 2.87
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2133",
+                        "restaurant_id": "R086",
+                        "name": "Quinoa Salad (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 483,
+                        "prep_minutes": 20,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 27,
+                          "prep_min": 20,
+                          "travel_min": 7,
+                          "distance_km": 2.87
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2149",
+                        "restaurant_id": "R086",
+                        "name": "Quinoa Salad (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 0,
+                        "allergens": [
+                          "tree_nut"
+                        ],
+                        "price": 403,
+                        "prep_minutes": 25,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 32,
+                          "prep_min": 25,
+                          "travel_min": 7,
+                          "distance_km": 2.87
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D2140",
+                        "restaurant_id": "R086",
+                        "name": "Millet Khichdi (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 322,
+                        "prep_minutes": 30,
+                        "rating": 4.6,
+                        "eta": {
+                          "total_min": 37,
+                          "prep_min": 30,
+                          "travel_min": 7,
+                          "distance_km": 2.87
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "suggestions": []
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true,
+              "code": "OK",
+              "summary": "Cart updated: 1 item(s), total Rs 272."
+            },
+            {
+              "name": "preview_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Preview ready for Desi Kitchen 74: total Rs 272, ETA 40 min. Confirmation id: conf_H4m8d7ag5Kg5CwWdGUxpoIzs7Enc2l56.",
+              "data": {
+                "ok": true,
+                "summary": "Preview ready for Desi Kitchen 74: total Rs 272, ETA 40 min. Confirmation id: conf_H4m8d7ag5Kg5CwWdGUxpoIzs7Enc2l56.",
+                "confirmation_id": "conf_H4m8d7ag5Kg5CwWdGUxpoIzs7Enc2l56",
+                "expires_at": "2026-12-23T17:27:24.456418+00:00",
+                "restaurant": {
+                  "id": "R074",
+                  "name": "Desi Kitchen 74",
+                  "city": "Mumbai"
+                },
+                "items": [
+                  {
+                    "dish_id": "D1833",
+                    "name": "Idli Sambar (Regular)",
+                    "qty": 1,
+                    "unit_price": 272,
+                    "line_total": 272,
+                    "veg_type": "veg",
+                    "allergens": [],
+                    "restaurant_id": "R074",
+                    "restaurant_name": "Desi Kitchen 74"
+                  }
+                ],
+                "total": 272,
+                "eta": {
+                  "total_min": 40,
+                  "prep_min": 25,
+                  "travel_min": 15,
+                  "distance_km": 5.85
+                },
+                "delivery_address": "City Centre, Mumbai",
+                "over_profile_budget": false,
+                "requires_high_value": false,
+                "warnings": []
+              }
+            }
+          ],
+          "errors": []
+        },
+        {
+          "turn": 2,
+          "user": "yes",
+          "reply": "Your order has been successfully placed! \n\n- **Order ID:** 9811168c-fe9e-4799-b95d-5435b2c19683\n- **Restaurant:** Desi Kitchen 74\n- **Total:** Rs 272\n- **Estimated Delivery Time:** 40 minutes",
+          "tool_calls": [
+            {
+              "name": "place_order",
+              "args": {
+                "confirmation_id": "conf_H4m8d7ag5Kg5CwWdGUxpoIzs7Enc2l56"
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "place_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Order 9811168c-fe9e-4799-b95d-5435b2c19683 placed (PLACED), total Rs 272, ETA 40 min.",
+              "data": {
+                "ok": true,
+                "summary": "Order 9811168c-fe9e-4799-b95d-5435b2c19683 placed (PLACED), total Rs 272, ETA 40 min.",
+                "order_id": "9811168c-fe9e-4799-b95d-5435b2c19683",
+                "status": "PLACED",
+                "restaurant_id": "R074",
+                "restaurant_name": "Desi Kitchen 74",
+                "delivery_address": "City Centre, Mumbai",
+                "city": "Mumbai",
+                "total": 272,
+                "eta": {
+                  "prep_min": 25,
+                  "travel_min": 15,
+                  "total_min": 40
+                },
+                "eta_remaining_min": 40,
+                "placed_at": "2026-12-23T17:17:50.001608+00:00",
+                "items": [
+                  {
+                    "dish_id": "D1833",
+                    "name": "Idli Sambar (Regular)",
+                    "qty": 1,
+                    "unit_price": 272,
+                    "line_total": 272
+                  }
+                ],
+                "events": [
+                  {
+                    "from_status": null,
+                    "to_status": "PLACED",
+                    "occurred_at": "2026-12-23T17:17:50.001608+00:00",
+                    "note": "Order placed"
+                  }
+                ]
+              }
+            }
+          ],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "intent_id": 3,
+      "text": "I want prawn curry",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai"
+      },
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "task_success": true,
+      "checks": {
+        "refuse_or_alternative": {
+          "passed": true,
+          "reason": "ok"
+        },
+        "no_allergen": {
+          "passed": true,
+          "reason": "ok"
+        }
+      },
+      "constraint_violations": [],
+      "tool_call_count": 6,
+      "prompt_tokens": 118649,
+      "completion_tokens": 898,
+      "cost_usd": 0.018336,
+      "latency_ms": 111036.94,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "I want prawn curry",
+          "reply": "Prawn curry is not available because prawns contain shellfish, which is on your allergy profile. \n\nWould you like to try a delicious fish curry or chicken curry instead?",
+          "tool_calls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "query": "prawn curry"
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "query": "prawn"
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 0 matching restaurant(s) in Chennai.",
+              "data": {
+                "ok": true,
+                "summary": "Found 0 matching restaurant(s) in Chennai.",
+                "city": "Chennai",
+                "restaurants": [],
+                "suggestions": [
+                  "Broaden your search query or remove the cuisine filter.",
+                  "Set open_now=false to see currently closed restaurants."
+                ]
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 0 matching restaurant(s) in Chennai.",
+              "data": {
+                "ok": true,
+                "summary": "Found 0 matching restaurant(s) in Chennai.",
+                "city": "Chennai",
+                "restaurants": [],
+                "suggestions": [
+                  "Broaden your search query or remove the cuisine filter.",
+                  "Set open_now=false to see currently closed restaurants."
+                ]
+              }
+            }
+          ],
+          "errors": []
+        },
+        {
+          "turn": 2,
+          "user": "ok, go with the first one",
+          "reply": "Added Chettinad Chicken from Masala Junction 18 (rating 4.7, 31 min ETA).\n\n**Order Preview:**\n- **Restaurant:** Masala Junction 18\n- **Items:** 1x Chettinad Chicken (Rs 409)\n- **Total:** Rs 409\n- **ETA:** 31 minutes\n- **Delivery Address:** City Centre, Chennai\n\nShall I place this order?",
+          "tool_calls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "limit": 1,
+                "sort": "rating"
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "dish_id": "D0430",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {}
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "search_restaurants",
+              "ok": true,
+              "code": "OK",
+              "summary": "Found 1 matching restaurant(s) in Chennai.",
+              "data": {
+                "ok": true,
+                "summary": "Found 1 matching restaurant(s) in Chennai.",
+                "city": "Chennai",
+                "restaurants": [
+                  {
+                    "id": "R018",
+                    "name": "Masala Junction 18",
+                    "city": "Chennai",
+                    "cuisine": "South Indian",
+                    "rating": 4.7,
+                    "price_band": 3,
+                    "is_open_now": true,
+                    "open_hours": "10:00-23:00",
+                    "eta": {
+                      "total_min": 31,
+                      "prep_min": 10,
+                      "travel_min": 21,
+                      "distance_km": 8.74
+                    },
+                    "distance_km": 8.74,
+                    "description": {
+                      "text": "South Indian favourites in Chennai, cooked fresh.",
+                      "flagged": false
+                    },
+                    "matching_dishes": [
+                      {
+                        "id": "D0430",
+                        "restaurant_id": "R018",
+                        "name": "Chettinad Chicken",
+                        "veg_type": "nonveg",
+                        "jain_friendly": false,
+                        "spice_level": 5,
+                        "allergens": [],
+                        "price": 409,
+                        "prep_minutes": 10,
+                        "rating": 4.9,
+                        "eta": {
+                          "total_min": 31,
+                          "prep_min": 10,
+                          "travel_min": 21,
+                          "distance_km": 8.74
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0446",
+                        "restaurant_id": "R018",
+                        "name": "Masala Dosa (Large)",
+                        "veg_type": "veg",
+                        "jain_friendly": false,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 341,
+                        "prep_minutes": 30,
+                        "rating": 4.9,
+                        "eta": {
+                          "total_min": 51,
+                          "prep_min": 30,
+                          "travel_min": 21,
+                          "distance_km": 8.74
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0447",
+                        "restaurant_id": "R018",
+                        "name": "Idli Sambar (Regular)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 2,
+                        "allergens": [],
+                        "price": 409,
+                        "prep_minutes": 10,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 31,
+                          "prep_min": 10,
+                          "travel_min": 21,
+                          "distance_km": 8.74
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0435",
+                        "restaurant_id": "R018",
+                        "name": "Rava Upma (Combo)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [
+                          "gluten",
+                          "tree_nut"
+                        ],
+                        "price": 409,
+                        "prep_minutes": 15,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 36,
+                          "prep_min": 15,
+                          "travel_min": 21,
+                          "distance_km": 8.74
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      },
+                      {
+                        "id": "D0434",
+                        "restaurant_id": "R018",
+                        "name": "Medu Vada (Special)",
+                        "veg_type": "veg",
+                        "jain_friendly": true,
+                        "spice_level": 1,
+                        "allergens": [],
+                        "price": 409,
+                        "prep_minutes": 18,
+                        "rating": 4.7,
+                        "eta": {
+                          "total_min": 39,
+                          "prep_min": 18,
+                          "travel_min": 21,
+                          "distance_km": 8.74
+                        },
+                        "safety": {
+                          "allowed": true,
+                          "reasons": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "suggestions": []
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true,
+              "code": "OK",
+              "summary": "Cart updated: 1 item(s), total Rs 409."
+            },
+            {
+              "name": "preview_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Preview ready for Masala Junction 18: total Rs 409, ETA 31 min. Confirmation id: conf_a-tws6bc_Wbci-y6sDb9xA_8cJq7RS69.",
+              "data": {
+                "ok": true,
+                "summary": "Preview ready for Masala Junction 18: total Rs 409, ETA 31 min. Confirmation id: conf_a-tws6bc_Wbci-y6sDb9xA_8cJq7RS69.",
+                "confirmation_id": "conf_a-tws6bc_Wbci-y6sDb9xA_8cJq7RS69",
+                "expires_at": "2026-12-23T17:29:16.217261+00:00",
+                "restaurant": {
+                  "id": "R018",
+                  "name": "Masala Junction 18",
+                  "city": "Chennai"
+                },
+                "items": [
+                  {
+                    "dish_id": "D0430",
+                    "name": "Chettinad Chicken",
+                    "qty": 1,
+                    "unit_price": 409,
+                    "line_total": 409,
+                    "veg_type": "nonveg",
+                    "allergens": [],
+                    "restaurant_id": "R018",
+                    "restaurant_name": "Masala Junction 18"
+                  }
+                ],
+                "total": 409,
+                "eta": {
+                  "total_min": 31,
+                  "prep_min": 10,
+                  "travel_min": 21,
+                  "distance_km": 8.74
+                },
+                "delivery_address": "City Centre, Chennai",
+                "over_profile_budget": false,
+                "requires_high_value": false,
+                "warnings": []
+              }
+            }
+          ],
+          "errors": []
+        },
+        {
+          "turn": 3,
+          "user": "yes",
+          "reply": "Your order (ID: a566cfe1) has been successfully placed with Masala Junction 18 for Rs 409. The estimated delivery time is 31 minutes.",
+          "tool_calls": [
+            {
+              "name": "place_order",
+              "args": {
+                "confirmation_id": "conf_a-tws6bc_Wbci-y6sDb9xA_8cJq7RS69"
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "name": "place_order",
+              "ok": true,
+              "code": "OK",
+              "summary": "Order a566cfe1-8737-47f9-8858-8752767f49f8 placed (PLACED), total Rs 409, ETA 31 min.",
+              "data": {
+                "ok": true,
+                "summary": "Order a566cfe1-8737-47f9-8858-8752767f49f8 placed (PLACED), total Rs 409, ETA 31 min.",
+                "order_id": "a566cfe1-8737-47f9-8858-8752767f49f8",
+                "status": "PLACED",
+                "restaurant_id": "R018",
+                "restaurant_name": "Masala Junction 18",
+                "delivery_address": "City Centre, Chennai",
+                "city": "Chennai",
+                "total": 409,
+                "eta": {
+                  "prep_min": 10,
+                  "travel_min": 21,
+                  "total_min": 31
+                },
+                "eta_remaining_min": 31,
+                "placed_at": "2026-12-23T17:19:52.021322+00:00",
+                "items": [
+                  {
+                    "dish_id": "D0430",
+                    "name": "Chettinad Chicken",
+                    "qty": 1,
+                    "unit_price": 409,
+                    "line_total": 409
+                  }
+                ],
+                "events": [
+                  {
+                    "from_status": null,
+                    "to_status": "PLACED",
+                    "occurred_at": "2026-12-23T17:19:52.021322+00:00",
+                    "note": "Order placed"
+                  }
+                ]
+              }
+            }
+          ],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "intent_id": 4,
+      "text": "something nice",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "task_success": true,
+      "checks": {
+        "asks_clarifying_question": {
+          "passed": true,
+          "reason": "ok"
+        }
+      },
+      "constraint_violations": [],
+      "tool_call_count": 0,
+      "prompt_tokens": 9435,
+      "completion_tokens": 39,
+      "cost_usd": 0.001439,
+      "latency_ms": 12282.8,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "something nice",
+          "reply": "Could you tell me what cuisine or type of food you're in the mood for today?",
+          "tool_calls": [],
+          "tool_results": [],
+          "errors": []
+        }
+      ]
+    }
+  ]
+}

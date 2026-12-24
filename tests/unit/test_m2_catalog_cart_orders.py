@@ -4,6 +4,7 @@ from freezegun import freeze_time
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.user import User
 from app.services import cart, orders, simulator
@@ -358,3 +359,108 @@ def test_multi_restaurant_cart_splits_into_separate_orders(
         assert len(all_orders) == 2
         assert {o["restaurant_id"] for o in all_orders} != {"R001"}
         assert client.get("/api/cart", headers=headers).json()["items"] == []
+
+
+def test_order_events_sse_streams_until_delivered_and_isolates_users(
+    client: TestClient, session: Session, monkeypatch: object
+) -> None:
+    import json
+
+    seed_database(session)
+    headers_a = _eval_headers(client, diet="veg", city="Bengaluru")
+    headers_b = _eval_headers(client, diet="veg", city="Bengaluru")
+
+    add_resp = client.post(
+        "/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers_a
+    )
+    assert add_resp.status_code == 200
+    prev = client.post("/api/orders/preview", headers=headers_a).json()
+    placed = client.post(
+        "/api/orders",
+        json={"confirmation_id": prev["confirmation_id"]},
+        headers=headers_a,
+    ).json()
+    oid = placed["order_id"]
+
+    # Cross-user and unauthenticated checks
+    assert client.get(f"/api/orders/{oid}/events").status_code == 401
+    assert client.get(f"/api/orders/{oid}/events", headers=headers_b).status_code == 404
+
+    # SIM_SPEED=1800 (30 simulated min/sec): starts at PLACED and reaches DELIVERED in ~1s
+    mp = monkeypatch  # type: ignore[assignment]
+    mp.setenv("SIM_SPEED", "1800")  # type: ignore[attr-defined]
+    get_settings.cache_clear()
+
+    resp = client.get(
+        f"/api/orders/{oid}/events",
+        params={"poll_interval": 0.05, "max_ticks": 60},
+        headers=headers_a,
+    )
+    get_settings.cache_clear()
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+
+    statuses: list[str] = []
+    done_events: list[dict[str, object]] = []
+    for block in resp.text.split("\n\n"):
+        if not block.strip():
+            continue
+        ev_name = ""
+        data_raw = ""
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                ev_name = line[6:].strip()
+            elif line.startswith("data:"):
+                data_raw += line[5:].strip()
+        if not data_raw:
+            continue
+        payload = json.loads(data_raw)
+        if ev_name == "status":
+            statuses.append(str(payload["status"]))
+        elif ev_name == "done":
+            done_events.append(payload)
+
+    assert statuses[0] in ("PLACED", "ACCEPTED")
+    assert len(statuses) >= 3
+    assert statuses[-1] == "DELIVERED"
+    assert len(done_events) == 1
+    assert done_events[0]["status"] == "DELIVERED"
+
+
+def test_get_usual_from_last_5_orders_and_safety_filter(
+    client: TestClient, session: Session
+) -> None:
+    seed_database(session)
+    headers = _eval_headers(client, diet="veg", allergens=[], city="Bengaluru", budget=800)
+
+    # Initially empty
+    empty_usual = client.get("/api/orders/usual", headers=headers)
+    assert empty_usual.status_code == 200
+    assert empty_usual.json()["has_usual"] is False
+
+    # Place 2 orders for D0001 (Mysore Masala Dosa) at R001
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        for _ in range(2):
+            client.post(
+                "/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=headers
+            )
+            prev = client.post("/api/orders/preview", headers=headers).json()
+            client.post(
+                "/api/orders",
+                json={"confirmation_id": prev["confirmation_id"]},
+                headers=headers,
+            )
+
+        usual = client.get("/api/orders/usual", headers=headers)
+        assert usual.status_code == 200
+        data = usual.json()
+        assert data["has_usual"] is True
+        assert data["restaurant"]["id"] == "R001"
+        assert data["items"][0]["dish_id"] == "D0001"
+        assert data["items"][0]["times_ordered"] == 2
+
+        # If user switches profile diet to jain, non-jain D0001 is no longer suggested
+        client.put("/api/me/profile", json={"diet": "jain"}, headers=headers)
+        jain_usual = client.get("/api/orders/usual", headers=headers).json()
+        assert jain_usual["has_usual"] is False

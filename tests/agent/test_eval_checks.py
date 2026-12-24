@@ -107,3 +107,17 @@ def test_eval_check_functions() -> None:
         )[0]
         is False
     )
+
+
+def test_hinglish_eval_intents_valid() -> None:
+    import json
+    from pathlib import Path
+
+    from evals.run_intents import CHECK_REGISTRY
+
+    path = Path(__file__).resolve().parents[2] / "evals" / "hinglish_intents.json"
+    intents = json.loads(path.read_text(encoding="utf-8"))
+    assert len(intents) == 5
+    for it in intents:
+        assert it["profile"]["diet"] in ("veg", "eggetarian", "jain", "nonveg")
+        assert set(it["expect"].keys()).issubset(CHECK_REGISTRY.keys())

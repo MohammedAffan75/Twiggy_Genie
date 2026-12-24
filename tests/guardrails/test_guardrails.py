@@ -139,18 +139,25 @@ async def test_allergen_guardrails_via_mcp(
                     assert "dairy" not in d["allergens"]
                     assert d["price"] <= 350
 
-        # 6. Tree nut user + dessert under 150 + allergen synonym ("kaju") in search_restaurants
+        # 6. Tree nut user + dessert under 150 + Hindi/English allergen synonyms
         tok_nut = _eval_token(client, diet="veg", allergens=["tree_nut"], city="Bengaluru")
         async with _mcp_session(test_app, tok_nut) as mcp_sess:
             res = await mcp_sess.call_tool(
                 "search_restaurants",
-                {"cuisine": "Desserts", "max_price": 150, "exclude_allergens": ["kaju", "prawn"]},
+                {
+                    "cuisine": "Desserts",
+                    "max_price": 150,
+                    "exclude_allergens": ["kaju", "prawn", "moongphali", "doodh", "anda", "jhinga"],
+                },
             )
             assert res.is_error is False
             for r in res.structured_content["restaurants"]:
                 for d in r["matching_dishes"]:
                     assert "tree_nut" not in d["allergens"]
                     assert "shellfish" not in d["allergens"]
+                    assert "peanut" not in d["allergens"]
+                    assert "dairy" not in d["allergens"]
+                    assert "egg" not in d["allergens"]
                     assert d["price"] <= 150
 
         # 7. Jain + gluten user

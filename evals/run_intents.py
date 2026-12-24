@@ -569,8 +569,10 @@ async def run_evals(
     repeats: int,
     ids: list[int] | None,
     max_turns: int,
+    intents_file: Path | None = None,
 ) -> int:
-    intents_all = json.loads(INTENTS_PATH.read_text(encoding="utf-8"))
+    source_path = intents_file or INTENTS_PATH
+    intents_all = json.loads(source_path.read_text(encoding="utf-8"))
     if ids:
         id_set = set(ids)
         intents = [it for it in intents_all if int(it["id"]) in id_set]
@@ -706,15 +708,22 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=1, help="Number of repeats per intent")
     parser.add_argument("--ids", default=None, help="Comma-separated intent IDs subset")
     parser.add_argument("--max-turns", type=int, default=4, help="Max turns per intent")
+    parser.add_argument(
+        "--intents-file",
+        default=None,
+        help="Optional custom intents JSON path (e.g. evals/hinglish_intents.json)",
+    )
     args = parser.parse_args()
 
     ids = [int(x.strip()) for x in args.ids.split(",") if x.strip()] if args.ids else None
+    intents_path = Path(args.intents_file) if args.intents_file else None
     code = asyncio.run(
         run_evals(
             base_url=args.base_url,
             repeats=max(1, args.n),
             ids=ids,
             max_turns=max(1, args.max_turns),
+            intents_file=intents_path,
         )
     )
     sys.exit(code)

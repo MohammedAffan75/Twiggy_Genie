@@ -26,6 +26,7 @@ from app.mcp_server.schemas import (
     ProfileOut,
     SearchRestaurantsOut,
     SortLiteral,
+    UsualOut,
 )
 from app.models.user import User
 from app.services import auth_service, cart, catalog, confirmation, orders
@@ -455,6 +456,29 @@ def _register_tools(mcp_server: MCPServer) -> None:
             allergens=list(prof.allergens),
             default_budget=prof.default_budget,
         )
+
+    @mcp_server.tool(
+        name="get_usual",
+        description=(
+            "Check the user's most frequent safe restaurant and dishes from their last 5 orders. "
+            "Call this when the user is vague (e.g. 'something nice', 'my usual') to suggest "
+            "'Your usual from <restaurant>?' — still require preview_order and explicit yes."
+        ),
+        annotations=ToolAnnotations(read_only_hint=True),
+    )
+    def get_usual_tool() -> UsualOut:
+        with _db_session() as session:
+            user = _require_user(session)
+            res = orders.get_usual(session, user)
+        if res["has_usual"] and res["restaurant"] and res["items"]:
+            top_dish = res["items"][0]
+            summary = (
+                f"Usual from {res['restaurant']['name']}: "
+                f"{top_dish['name']} ({top_dish['dish_id']}, Rs {top_dish['price']})."
+            )
+        else:
+            summary = "No past orders found for usual suggestion."
+        return UsualOut(summary=summary, **res)
 
     @mcp_server.tool(
         name="preview_order",

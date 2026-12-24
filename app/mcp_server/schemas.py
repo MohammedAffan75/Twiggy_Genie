@@ -197,3 +197,26 @@ class ProfileOut(BaseModel):
     diet: str
     allergens: list[str]
     default_budget: int
+
+
+class UsualRestaurantOut(BaseModel):
+    id: str
+    name: str
+    city: str
+    is_open_now: bool
+
+
+class UsualItemOut(BaseModel):
+    dish_id: str
+    name: str
+    price: int
+    veg_type: str
+    times_ordered: int
+
+
+class UsualOut(BaseModel):
+    summary: str
+    has_usual: bool
+    restaurant: UsualRestaurantOut | None
+    items: list[UsualItemOut]
+    order_count: int

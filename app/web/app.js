@@ -58,6 +58,12 @@ const state = {
   inFlight: new Set(),
   chatBusy: false,
   ordersPollTimer: null,
+  activeOrderStreamId: null,
+  orderStreamAbort: null,
+  voiceLang: "en-IN",
+  ttsEnabled: false,
+  recognition: null,
+  isListening: false,
   checkoutPreview: null,
 };
 
@@ -216,11 +222,21 @@ function setSignedIn(profile) {
   restoreChatHistory();
   showTab("chat");
   refreshCart();
-  refreshOrders(true);
+  refreshOrders(true).then(() => {
+    const latest = state.orders[0];
+    if (latest && latest.status !== "DELIVERED" && latest.status !== "CANCELLED") {
+      startOrderTrackingStream(latest.order_id);
+    }
+  });
   loadHomePopular();
 }
 
 function setSignedOut() {
+  if (state.orderStreamAbort) {
+    state.orderStreamAbort.abort();
+    state.orderStreamAbort = null;
+  }
+  state.activeOrderStreamId = null;
   state.token = "";
   state.profile = null;
   state.cart = { items: [], total: 0, restaurant: null, eta: null };
@@ -688,6 +704,7 @@ async function openCheckoutModal() {
         state.checkoutPreview = null;
         await refreshCart();
         await refreshOrders(true);
+        startOrderTrackingStream(order.order_id);
         toast(`Order placed! Arriving in ~${order.eta?.total_min} min.`, "success");
         showTab("orders");
       } catch (err) {
@@ -808,6 +825,85 @@ async function refreshOrders(silent = false) {
     if (state.activeTab === "orders") renderOrdersList();
   } catch (err) {
     if (!silent) toast(err.message, "error");
+  }
+}
+
+function appendSystemOrderMessage(order) {
+  const box = $("messages");
+  if (!box) return;
+  const wrap = document.createElement("div");
+  wrap.className = "msg system";
+  const pill = document.createElement("div");
+  const isCancelled = order.status === "CANCELLED";
+  pill.className = `system-pill${isCancelled ? " cancelled" : ""}`;
+  const statusText = String(order.status || "").replace(/_/g, " ");
+  const etaText =
+    order.status !== "DELIVERED" && order.status !== "CANCELLED"
+      ? ` · ETA ${order.eta_remaining_min} min`
+      : "";
+  pill.textContent = `Order update · ${statusText} — ${order.restaurant_name}${etaText}`;
+  wrap.appendChild(pill);
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function startOrderTrackingStream(orderId) {
+  if (!orderId || !state.token || state.activeOrderStreamId === orderId) return;
+  if (state.orderStreamAbort) state.orderStreamAbort.abort();
+
+  const ctrl = new AbortController();
+  state.orderStreamAbort = ctrl;
+  state.activeOrderStreamId = orderId;
+  let lastStatus = null;
+
+  try {
+    const resp = await fetch(`/api/orders/${encodeURIComponent(orderId)}/events`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok || !resp.body) return;
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const blocks = buf.split("\n\n");
+      buf = blocks.pop() || "";
+
+      for (const block of blocks) {
+        let ev = "message";
+        let dataStr = "";
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) ev = line.slice(6).trim();
+          if (line.startsWith("data:")) dataStr += line.slice(5).trim();
+        }
+        if (!dataStr) continue;
+        const payload = JSON.parse(dataStr);
+
+        if (ev === "status") {
+          if (payload.status !== lastStatus) {
+            lastStatus = payload.status;
+            appendSystemOrderMessage(payload);
+            const idx = state.orders.findIndex((o) => o.order_id === payload.order_id);
+            if (idx >= 0) state.orders[idx] = payload;
+            else state.orders.unshift(payload);
+            renderSidebarOrder();
+            if (state.activeTab === "orders") renderOrdersList();
+          }
+        } else if (ev === "done") {
+          state.activeOrderStreamId = null;
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    if (err.name !== "AbortError") { /* stream closed */ }
+  } finally {
+    if (state.activeOrderStreamId === orderId) state.activeOrderStreamId = null;
   }
 }
 
@@ -1021,7 +1117,8 @@ async function sendChat(text, { isRetry = false } = {}) {
           if (payload.ok && payload.data) renderInlineCards(cardsWrap, payload.name, payload.data);
           if (payload.name === "place_order" && payload.ok) {
             await refreshOrders(true);
-            toast("Order placed! Track it in Orders.", "success");
+            if (payload.data?.order_id) startOrderTrackingStream(payload.data.order_id);
+            toast("Order placed! Live updates will appear in chat.", "success");
           }
         } else if (ev === "cart_updated" && payload.cart) {
           state.cart = payload.cart;
@@ -1036,7 +1133,10 @@ async function sendChat(text, { isRetry = false } = {}) {
     }
 
     statusLine.classList.add("hidden");
-    if (accumulatedText) saveChatHistory();
+    if (accumulatedText) {
+      saveChatHistory();
+      speakReply(accumulatedText);
+    }
   } catch (err) {
     statusLine.classList.add("hidden");
     showChatErrorCard(content, err.message || "Connection interrupted. Please try again.", text);
@@ -1111,6 +1211,92 @@ async function loadTokens() {
   } catch (err) {
     el.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
   }
+}
+
+function speakReply(text) {
+  if (!state.ttsEnabled || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const clean = String(text).replace(/[*_`#]/g, "");
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = state.voiceLang;
+    window.speechSynthesis.speak(utter);
+  } catch { /* ignore speechSynthesis errors */ }
+}
+
+function initVoiceControls() {
+  const langBtn = $("voice-lang-btn");
+  const micBtn = $("mic-btn");
+  const ttsBtn = $("tts-toggle-btn");
+  if (!langBtn || !micBtn || !ttsBtn) return;
+
+  langBtn.onclick = () => {
+    state.voiceLang = state.voiceLang === "en-IN" ? "hi-IN" : "en-IN";
+    langBtn.textContent = state.voiceLang;
+    toast(`Voice language: ${state.voiceLang}`);
+  };
+
+  if (!("speechSynthesis" in window)) {
+    ttsBtn.disabled = true;
+    ttsBtn.title = "Voice output not supported in this browser";
+  } else {
+    ttsBtn.onclick = () => {
+      state.ttsEnabled = !state.ttsEnabled;
+      ttsBtn.classList.toggle("active", state.ttsEnabled);
+      ttsBtn.setAttribute("aria-pressed", String(state.ttsEnabled));
+      if (!state.ttsEnabled) window.speechSynthesis.cancel();
+      toast(state.ttsEnabled ? "Voice replies ON" : "Voice replies OFF");
+    };
+  }
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    micBtn.title = "Voice input not supported in this browser — type your message instead";
+    micBtn.onclick = () => toast("Voice input is not supported in this browser; please type.", "info");
+    return;
+  }
+
+  micBtn.onclick = () => {
+    if (state.isListening && state.recognition) {
+      state.recognition.stop();
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = state.voiceLang;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    state.recognition = rec;
+    state.isListening = true;
+    micBtn.classList.add("listening");
+
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript.trim()) {
+        $("chat-input").value = transcript.trim();
+        sendChat(transcript.trim());
+        $("chat-input").value = "";
+      }
+    };
+    rec.onerror = (event) => {
+      const code = event?.error || "";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        toast("Microphone permission blocked — allow mic access in browser site settings.", "error");
+      } else if (code === "no-speech") {
+        toast("No speech detected — tap the mic and speak clearly.", "info");
+      } else if (code === "audio-capture") {
+        toast("No microphone found — check your audio input device.", "error");
+      } else if (code === "network") {
+        toast("Browser speech service unreachable (common in Brave/offline) — use Chrome/Edge or type.", "error");
+      } else {
+        toast(`Could not capture voice (${code || "unknown"}) — please try again or type.`, "error");
+      }
+    };
+    rec.onend = () => {
+      state.isListening = false;
+      micBtn.classList.remove("listening");
+    };
+    rec.start();
+  };
 }
 
 /* ==================== INIT ==================== */
@@ -1236,6 +1422,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("chat-input").value = "";
     sendChat(val);
   };
+
+  initVoiceControls();
 
   $("sidebar-clear-cart-btn").onclick = clearCartAction;
   $("sidebar-refresh-order-btn").onclick = () => refreshOrders();

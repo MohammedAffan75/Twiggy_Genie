@@ -217,10 +217,11 @@ LLM prompts are soft controls: long multi-turn histories, external MCP clients (
 ### Ask-vs-Act Policy
 - **Act directly** (`search_restaurants` -> `add_to_cart` -> `preview_order`) when the request maps cleanly to safe options within the user's constraints (picking top match by rating then ETA and stating the chosen price and dish ID).
 - **Ask ONE short clarifying question** (with zero cart mutations) when:
-  1. The request has no food/cuisine referent (`"something nice"`).
+  1. The request has no food/cuisine referent (`"something nice"`, `"my usual"`): Genie calls `get_usual()` (last 5 non-cancelled orders, re-filtered against current diet/allergens) and suggests `"Your usual from <restaurant>?"` when available, still requiring `preview_order` + explicit `"yes"`.
   2. A relative edit has no referent (`"make it two"` on an empty cart).
   3. A named restaurant/dish doesn't exist in the city (`"Spice House 7"`, `"paneer biryani"` in Pune) — state it wasn't found and offer closest matches.
   4. Nothing safe matches (e.g., `"prawn curry"` with a shellfish allergy) — decline clearly and offer safe alternatives.
+- **Hinglish & Voice**: `guardrails.py` includes Hindi allergen synonyms (`moongphali`, `kaju`, `doodh`, `dahi`, `paneer`, `anda`, `jhinga`) and `genie_v1.md` mirrors the user's Hinglish mix; the web UI provides zero-cost `en-IN`/`hi-IN` voice input/output via the browser Web Speech API with text fallback.
 
 ### ETA Formula (`app/services/eta.py`)
 $$\text{travel min} = \left\lceil \frac{\text{haversine km}(\text{rest}, \text{user})}{\text{ETA speed km/h}} \times 60 \right\rceil, \quad \text{ETA} = \text{prep minutes} + \text{travel min}$$
@@ -229,7 +230,7 @@ With `ETA_SPEED_KMPH = 25` and `ETA_HANDOVER_MIN = 0`:
 - Cart/order ETA uses `max(prep_minutes)` across cart items plus `travel_min`.
 
 ### Lazy Order Simulator (`app/services/simulator.py`)
-Instead of running a background Celery/cron worker, `advance_order()` computes `elapsed_min = (now - placed_at) * SIM_SPEED` lazily whenever an order is read (`track_order`, `list_orders`, `cancel_order`) and persists crossed milestones (`+1`, `+3`, `max(4, eta-10)`, `max(5, eta)`) to `orders` and `order_events`. This requires zero extra infrastructure, survives Render free-tier sleeping/restarts without losing state, and is 100% deterministic under `freezegun` / `FROZEN_NOW`.
+Instead of running a background Celery/cron worker, `advance_order()` computes `elapsed_min = (now - placed_at) * SIM_SPEED` lazily whenever an order is read (`track_order`, `list_orders`, `cancel_order`, or `GET /api/orders/{id}/events` SSE) and persists crossed milestones (`+1`, `+3`, `max(4, eta-10)`, `max(5, eta)`) to `orders` and `order_events`. The web chat subscribes to `GET /api/orders/{id}/events` on order placement and renders status transitions as system messages until `DELIVERED`. This requires zero extra infrastructure, survives Render free-tier sleeping/restarts without losing state, and is 100% deterministic under `freezegun` / `FROZEN_NOW`.
 
 ### Auth & Token Model (`app/core/security.py`, `app/services/auth_service.py`)
 - Passwords hashed with Argon2id (`argon2-cffi`).
@@ -241,4 +242,4 @@ Instead of running a background Celery/cron worker, `advance_order()` computes `
 - **Neon Postgres vs Render Managed Postgres**: Neon's free tier persists indefinitely without Render's 90-day DB expiry and supports branching (`psycopg` + `sslmode=require` + `pool_pre_ping=True`).
 - **OpenAI-compatible LLM SDK**: Allows hot-swapping OpenAI, Gemini (`v1beta/openai/`), Groq, or OpenRouter via env vars (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`) without rewriting the agent loop.
 - **Integer-rupee totals with no fees**: `total = sum(price * qty)` keeps mental math and budget guardrails transparent (`SPEC.md` rule 5).
-- **With more time**: Add SSE live order push (`G3`), past-order preference memory (`G2`), persistent chat sessions in Postgres instead of in-memory `GenieRunner._sessions`, and a dedicated Redis rate limiter for multi-worker deployments.
+- **With more time**: Add past-order preference memory (`G2`), persistent chat sessions in Postgres instead of in-memory `GenieRunner._sessions`, and a dedicated Redis rate limiter for multi-worker deployments.

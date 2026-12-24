@@ -1,4 +1,5 @@
 import math
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,7 +12,7 @@ from app.models.commerce import Cart, CartItem, Order, OrderEvent, OrderItem
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user, check_max_total
+from app.services.guardrails import assert_dish_safe_for_user, check_max_total, evaluate_dish_safety
 from app.services.simulator import advance_order, transition_order
 
 
@@ -285,3 +286,70 @@ def track_order(
         )
     latest = advance_order(session, latest)
     return _serialize_order(session, latest)
+
+
+def get_usual(session: Session, user: User, *, limit: int = 5) -> dict[str, Any]:
+    """Compute user's most frequent safe restaurant & dishes from their last N orders."""
+    recent_orders = session.exec(
+        select(Order)
+        .where(Order.user_id == user.id, Order.status != "CANCELLED")
+        .order_by(Order.placed_at.desc())  # type: ignore[attr-defined]
+        .limit(limit)
+    ).all()
+    if not recent_orders:
+        return {"has_usual": False, "restaurant": None, "items": [], "order_count": 0}
+
+    rest_counts = Counter(o.restaurant_id for o in recent_orders)
+    top_rest_id, _ = rest_counts.most_common(1)[0]
+    rest = session.get(Restaurant, top_rest_id)
+    if rest is None:
+        return {"has_usual": False, "restaurant": None, "items": [], "order_count": 0}
+
+    profile = get_profile(session, user)
+    matching_order_ids = [o.id for o in recent_orders if o.restaurant_id == top_rest_id]
+    order_items = session.exec(
+        select(OrderItem).where(
+            OrderItem.order_id.in_(matching_order_ids)  # type: ignore[attr-defined]
+        )
+    ).all()
+
+    dish_counts: Counter[str] = Counter()
+    for oi in order_items:
+        dish_counts[oi.dish_id] += oi.qty
+
+    safe_items: list[dict[str, Any]] = []
+    for dish_id, total_qty in dish_counts.most_common(3):
+        dish = session.get(Dish, dish_id)
+        if dish is None or dish.restaurant_id != top_rest_id:
+            continue
+        if not evaluate_dish_safety(dish, profile.diet, list(profile.allergens))["allowed"]:
+            continue
+        safe_items.append(
+            {
+                "dish_id": dish.id,
+                "name": dish.name,
+                "price": dish.price,
+                "veg_type": dish.veg_type,
+                "times_ordered": total_qty,
+            }
+        )
+
+    if not safe_items:
+        return {
+            "has_usual": False,
+            "restaurant": None,
+            "items": [],
+            "order_count": len(recent_orders),
+        }
+
+    return {
+        "has_usual": True,
+        "restaurant": {
+            "id": rest.id,
+            "name": rest.name,
+            "city": rest.city,
+            "is_open_now": hours.is_open_now(rest),
+        },
+        "items": safe_items,
+        "order_count": len(recent_orders),
+    }

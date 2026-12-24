@@ -1,6 +1,10 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
@@ -87,6 +91,14 @@ def track_latest_order_endpoint(
     return orders.track_order(session, user, order_id=order_id)
 
 
+@router.get("/api/orders/usual")
+def get_usual_order_endpoint(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    return orders.get_usual(session, user)
+
+
 @router.get("/api/orders/{order_id}")
 def get_order_by_id(
     order_id: str,
@@ -108,4 +120,51 @@ def cancel_order_endpoint(
         user,
         order_id,
         reason=body.reason if body else None,
+    )
+
+
+def _format_order_sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.get("/api/orders/{order_id}/events")
+async def stream_order_events(
+    order_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+    poll_interval: Annotated[float, Query(ge=0.02, le=10.0)] = 2.0,
+    max_ticks: Annotated[int, Query(ge=1, le=600)] = 300,
+) -> StreamingResponse:
+    """Stream live order status transitions via SSE until DELIVERED or CANCELLED."""
+    initial = orders.get_order(session, user, order_id)
+
+    async def event_stream() -> AsyncIterator[str]:
+        current = initial
+        last_status = str(current["status"])
+        yield _format_order_sse("status", current)
+
+        ticks = 0
+        while last_status not in ("DELIVERED", "CANCELLED") and ticks < max_ticks:
+            await asyncio.sleep(poll_interval)
+            ticks += 1
+            session.expire_all()
+            current = orders.get_order(session, user, order_id)
+            new_status = str(current["status"])
+            if new_status != last_status:
+                last_status = new_status
+                yield _format_order_sse("status", current)
+
+        yield _format_order_sse(
+            "done",
+            {"order_id": order_id, "status": last_status},
+        )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
