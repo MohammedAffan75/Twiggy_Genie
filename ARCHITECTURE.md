@@ -247,4 +247,3 @@ Instead of running a background Celery/cron worker, `advance_order()` computes `
 - **Neon Postgres vs Render Managed Postgres**: Neon's free tier persists indefinitely without Render's 90-day DB expiry and supports branching (`psycopg` + `sslmode=require` + `pool_pre_ping=True`).
 - **OpenAI-compatible LLM SDK**: Allows hot-swapping OpenAI, Gemini (`v1beta/openai/`), Groq, or OpenRouter via env vars (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`) without rewriting the agent loop.
 - **Integer-rupee totals with no fees**: `total = sum(price * qty)` keeps mental math and budget guardrails transparent (`SPEC.md` rule 5).
-- **With more time**: Add past-order preference memory (`G2`), persistent chat sessions in Postgres instead of in-memory `GenieRunner._sessions`, and a dedicated Redis rate limiter for multi-worker deployments.
