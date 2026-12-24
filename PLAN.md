@@ -687,3 +687,13 @@ LLM system prompts are soft instructions: they can be forgotten in long multi-tu
 | `open_only` in `search_restaurants` | Defaults to `true` so closed restaurants don't clutter results; callers can pass `open_only=false` to inspect closed ones. |
 | `DELIVERY_SPEED_KMH` & `SIM_SPEED` | Configurable via env (`DELIVERY_SPEED_KMH=25.0`, `SIM_SPEED=1.0`). |
 | `add_to_cart` when cart has another restaurant | Returns `DIFFERENT_RESTAURANT` error with hint unless `replace_cart=true` is passed. |
+
+
+## 13. Design changes (24 Dec 2026)
+
+- **Same-city only**: `add_to_cart`, `preview_order` and `place_order` reject dishes from restaurants outside the user's profile city (`RESTAURANT_OUT_OF_CITY`). Before this, a Bengaluru user could order from Mumbai with an ETA of ~2,045 minutes.
+- **Multi-restaurant place_order response**: `place_order` still creates one order per restaurant, and now also returns `order_ids` (all of them) and `grand_total`, so the response matches the preview total.
+- **Genie confirmation gate in code**: `place_order` from Genie runs only after a preview from an earlier turn plus an explicit yes; `high_value_confirmed` only after a second yes.
+- **Genie sticky budget**: a price cap stated by the user is injected as `max_total` into cart/order tools for the rest of the conversation.
+- **Genie sessions keyed by user**: server-side chat history is keyed by `user_id:session_id`; the web app starts a fresh session id on every login and logout.
+- **Voice**: `Permissions-Policy` now allows `microphone=(self)`; `microphone=()` had blocked the Web Speech API on our own origin.

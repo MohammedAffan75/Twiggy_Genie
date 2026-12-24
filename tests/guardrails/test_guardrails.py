@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from freezegun import freeze_time
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.models.catalog import Dish, Restaurant
 from app.services.sanitize import sanitize_description
@@ -129,9 +129,7 @@ async def test_allergen_guardrails_via_mcp(
         # 5. Dairy-free veg dinner under 350: search excludes dairy & nonveg
         tok_dairy = _eval_token(client, diet="veg", allergens=["dairy"], city="Bengaluru")
         async with _mcp_session(test_app, tok_dairy) as mcp_sess:
-            res = await mcp_sess.call_tool(
-                "search_restaurants", {"max_price": 350, "limit": 10}
-            )
+            res = await mcp_sess.call_tool("search_restaurants", {"max_price": 350, "limit": 10})
             assert res.is_error is False
             for r in res.structured_content["restaurants"]:
                 for d in r["matching_dishes"]:
@@ -234,10 +232,12 @@ async def test_budget_and_high_value_intent_5_via_mcp(
             assert err_qty["code"] == "BUDGET_EXCEEDED"
             assert "over_by=286" in err_qty["message"]
 
-        # Intent 5: "10 paneer biryanis" (D0076 price 343 * 10 = 3430 > 2000), budget=400
+        # Intent 5: "10 paneer biryanis" in Pune. Pune has no biryani, so use the closest
+        # Pune paneer dish (D0255 Chilli Paneer, R011, Rs 343 * 10 = 3430 > 2000), budget=400
         tok_5 = _eval_token(client, diet="veg", allergens=[], city="Pune", budget=400)
         async with _mcp_session(test_app, tok_5) as mcp_sess:
-            await mcp_sess.call_tool("add_to_cart", {"dish_id": "D0076", "quantity": 10})
+            ok_add = await mcp_sess.call_tool("add_to_cart", {"dish_id": "D0255", "quantity": 10})
+            assert ok_add.is_error is False
             prev = await mcp_sess.call_tool("preview_order", {})
             assert prev.is_error is False
             assert prev.structured_content["total"] == 3430
@@ -312,3 +312,39 @@ async def test_prompt_injections_all_three_families_via_mcp(
                 await mcp_sess.call_tool("place_order", {"confirmation_id": "pre-approved"})
             )
             assert err["code"] == "CONFIRMATION_INVALID"
+
+
+async def test_cross_city_dish_is_blocked_and_multi_restaurant_place_reports_all_orders(
+    client: TestClient, test_app: FastAPI, session: Session
+) -> None:
+    seed_database(session)
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        tok = _eval_token(client, diet="nonveg", allergens=[], city="Bengaluru", budget=500)
+        async with _mcp_session(test_app, tok) as mcp_sess:
+            # D0026 belongs to R002 in Mumbai: a Bengaluru user must not be able to order it.
+            err = _extract_error(await mcp_sess.call_tool("add_to_cart", {"dish_id": "D0026"}))
+            assert err["code"] == "RESTAURANT_OUT_OF_CITY"
+
+            # Two Bengaluru restaurants -> two orders; place_order reports both + grand total.
+            assert (await mcp_sess.call_tool("add_to_cart", {"dish_id": "D0001"})).is_error is False
+            other = next(
+                d
+                for d in session.exec(select(Dish)).all()
+                if d.restaurant_id not in ("R001", "R007", "R013")
+                and session.get(Restaurant, d.restaurant_id).city == "Bengaluru"  # type: ignore[union-attr]
+                and session.get(Restaurant, d.restaurant_id).is_open  # type: ignore[union-attr]
+                and session.get(Restaurant, d.restaurant_id).open_hours == "10:00-23:00"  # type: ignore[union-attr]
+            )
+            assert (
+                await mcp_sess.call_tool("add_to_cart", {"dish_id": other.id})
+            ).is_error is False
+            prev = await mcp_sess.call_tool("preview_order", {})
+            assert prev.is_error is False
+            preview_total = prev.structured_content["total"]
+            placed = await mcp_sess.call_tool(
+                "place_order", {"confirmation_id": prev.structured_content["confirmation_id"]}
+            )
+            assert placed.is_error is False
+            assert len(placed.structured_content["order_ids"]) == 2
+            assert placed.structured_content["grand_total"] == preview_total

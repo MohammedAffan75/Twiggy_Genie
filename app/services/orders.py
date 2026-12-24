@@ -12,7 +12,12 @@ from app.models.commerce import Cart, CartItem, Order, OrderEvent, OrderItem
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user, check_max_total, evaluate_dish_safety
+from app.services.guardrails import (
+    assert_dish_safe_for_user,
+    assert_same_city,
+    check_max_total,
+    evaluate_dish_safety,
+)
 from app.services.simulator import advance_order, transition_order
 
 
@@ -127,6 +132,7 @@ def create_orders_from_cart(
                     status=404,
                 )
             hours.assert_restaurant_open(loaded_rest)
+            assert_same_city(loaded_rest, profile.city)
             rest = loaded_rest
             rest_map[rest.id] = rest
 

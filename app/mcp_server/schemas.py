@@ -187,6 +187,13 @@ class OrderOut(BaseModel):
     placed_at: str
     items: list[OrderItemOut]
     events: list[OrderEventOut]
+    order_ids: list[str] = Field(
+        default_factory=list,
+        description="All orders created by place_order (one per restaurant in the cart)",
+    )
+    grand_total: int | None = Field(
+        default=None, description="Sum of all orders created by place_order, in rupees"
+    )
 
 
 class ProfileOut(BaseModel):

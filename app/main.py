@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(
-            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+            "Permissions-Policy", "geolocation=(), microphone=(self), camera=()"
         )
         if get_settings().ENV == "prod":
             response.headers.setdefault(

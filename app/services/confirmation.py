@@ -13,7 +13,11 @@ from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours, orders
 from app.services.auth_service import get_profile
-from app.services.guardrails import assert_dish_safe_for_user, check_max_total
+from app.services.guardrails import (
+    assert_dish_safe_for_user,
+    assert_same_city,
+    check_max_total,
+)
 
 _CONFIRM_HINT = "call preview_order, show it to the user and get an explicit yes"
 
@@ -72,6 +76,7 @@ def _canonical_cart_state(
                     status=404,
                 )
             hours.assert_restaurant_open(loaded_rest)
+            assert_same_city(loaded_rest, profile.city)
             rest = loaded_rest
             rest_map[rest.id] = rest
 
@@ -252,5 +257,10 @@ def place_order(
 
     conf.used_at = now_utc
     session.add(conf)
-    order = orders.create_order_from_cart(session, user)
-    return orders.get_order(session, user, order.id)
+    created = orders.create_orders_from_cart(session, user)
+    result = orders.get_order(session, user, created[0].id)
+    # A multi-restaurant cart becomes one order per restaurant: report every order id and
+    # the grand total, so the response matches what preview_order showed.
+    result["order_ids"] = [o.id for o in created]
+    result["grand_total"] = sum(o.total for o in created)
+    return result

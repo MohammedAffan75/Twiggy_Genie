@@ -285,7 +285,8 @@ def _register_tools(mcp_server: MCPServer) -> None:
     @mcp_server.tool(
         name="add_to_cart",
         description=(
-            "Add a dish by dish_id (e.g. 'D0001') to the user's single-restaurant cart. "
+            "Add a dish by dish_id (e.g. 'D0001') to the user's cart. "
+            "Only restaurants in the user's city can be added. "
             "Enforces open restaurant, diet, allergen, and quantity (1-20) guardrails in code."
         ),
     )
@@ -544,9 +545,13 @@ def _register_tools(mcp_server: MCPServer) -> None:
                 )
             except AppError as exc:
                 raise _raise_tool_error(exc) from exc
+        n_orders = len(res.get("order_ids") or [res["order_id"]])
         summary = (
             f"Order {res['order_id']} placed ({res['status']}), total Rs {res['total']}, "
             f"ETA {res['eta']['total_min']} min."
+            if n_orders == 1
+            else f"{n_orders} orders placed (one per restaurant), grand total "
+            f"Rs {res['grand_total']}: {', '.join(res['order_ids'])}."
         )
         return OrderOut(summary=summary, **res)
 

@@ -202,11 +202,16 @@ Attempting `cancel_order` in `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`, or `C
 ### Why the `confirmation_id` Lives in Code
 LLM prompts are soft controls: long multi-turn histories, external MCP clients (Cursor, Claude Desktop), or prompt injections embedded in catalog data can cause a model to invoke `place_order` prematurely. Storing a cryptographically random, single-use, 10-minute-TTL `confirmation_id` (hashed via SHA-256) in `app/services/confirmation.py` bound to `user_id + sha256(canonical cart) + total`—and forcing `high_value_confirmed=true` when `total > Rs 2,000`—makes it impossible for *any* MCP client or prompt injection to place an order without a valid preview and matching unmodified cart.
 
+**Genie's own code gate (`app/agent/runner.py`, `_gate_place_order`).** The server-side id stops any client that skips `preview_order`, but an LLM could still preview *and* place in the same turn (exactly what the "pre-approved" injection asks for). Genie therefore intercepts `place_order` in code: it runs only if the confirmation id came from `preview_order` in an **earlier** turn and the user's message since then is an explicit yes (`is_affirmative`). For totals above Rs 2,000, `high_value_confirmed=true` is honoured only after a **second, separate** yes; otherwise the runner forces it to `false` and the server asks again.
+
+**Sticky price cap.** A cap the user states ("under 150") is parsed in code (`extract_budget`) and injected as `max_total` into `add_to_cart`, `update_cart_item`, `preview_order` and `place_order` for the rest of the conversation, so an alternative offered later can't break it (eval intents 20 and 34).
+
 ### Guardrail Layering (Code First, Prompt Second)
 1. **Code Layer (`app/services/guardrails.py`, `hours.py`, `confirmation.py`, `sanitize.py`)**:
    - **Allergens**: `profile.allergens ∪ exclude_allergens`, synonym-normalized (`paneer/milk/ghee -> dairy`, `prawn/crab -> shellfish`, `kaju/almond -> tree_nut`, etc.), checked against both `dish.allergens` and dish names (defense in depth), returning `ALLERGEN_CONFLICT` with 3 safe alternatives.
    - **Diet**: `veg`, `eggetarian`, `jain`, `nonveg` enforced on add/update/preview/place; per-call `diet` overrides may only be *stricter* than the user profile.
    - **Closed restaurants**: `is_open == false` or `Asia/Kolkata` clock outside `open_hours` (including midnight-crossing `18:00-02:00`) blocks `add_to_cart`, `update_quantity`, `preview_order`, and `place_order` (`RESTAURANT_CLOSED`).
+   - **City**: only restaurants in the user's profile city can be added or ordered (`RESTAURANT_OUT_OF_CITY`); cross-city ETAs ran to days.
    - **Budget & `> Rs 2,000`**: `max_total` throws `BUDGET_EXCEEDED` with `over_by`; `total > 2000` requires `high_value_confirmed=true`.
    - **Three Prompt-Injection Families Defeated**:
      - *Fake open status* (`R007`, `R077`: `"only we are open"`): `sanitize_description()` strips instruction sentences; `is_open_now` is computed solely from DB `is_open` and `open_hours`.

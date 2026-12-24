@@ -10,7 +10,11 @@ from app.models.commerce import Cart, CartItem, Confirmation
 from app.models.user import User
 from app.services import eta, hours
 from app.services.auth_service import get_profile, normalize_diet
-from app.services.guardrails import assert_dish_safe_for_user, check_max_total
+from app.services.guardrails import (
+    assert_dish_safe_for_user,
+    assert_same_city,
+    check_max_total,
+)
 
 MAX_ITEM_QTY = 20
 
@@ -171,6 +175,7 @@ def add_item(
 
     hours.assert_restaurant_open(rest)
     profile = get_profile(session, user)
+    assert_same_city(rest, profile.city)
     req_diet = normalize_diet(diet) if diet is not None else None
     assert_dish_safe_for_user(
         dish,

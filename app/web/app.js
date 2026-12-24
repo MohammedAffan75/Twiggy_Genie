@@ -47,7 +47,7 @@ const FRIENDLY_TOOL_LABELS = {
 
 const state = {
   token: localStorage.getItem("twiggy_token") || "",
-  sessionId: localStorage.getItem("twiggy_session") || `sess_${Math.random().toString(36).slice(2, 10)}`,
+  sessionId: localStorage.getItem("twiggy_session") || newSessionId(),
   profile: null,
   cart: { items: [], total: 0, restaurant: null, eta: null },
   orders: [],
@@ -68,6 +68,18 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+function newSessionId() {
+  // Unguessable id; a fresh one on every login/logout so one user's Genie context
+  // never carries into the next account on the same browser.
+  const rand = window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  return `sess_${rand}`;
+}
+
+function resetChatSession() {
+  state.sessionId = newSessionId();
+  localStorage.setItem("twiggy_session", state.sessionId);
+}
 
 function esc(value) {
   return String(value ?? "")
@@ -237,6 +249,7 @@ function setSignedOut() {
     state.orderStreamAbort = null;
   }
   state.activeOrderStreamId = null;
+  resetChatSession();
   state.token = "";
   state.profile = null;
   state.cart = { items: [], total: 0, restaurant: null, eta: null };
@@ -1126,7 +1139,7 @@ async function sendChat(text, { isRetry = false } = {}) {
           renderMenuBody();
         } else if (ev === "error") {
           statusLine.classList.add("hidden");
-          showChatErrorCard(content, payload.message || "Please try again.", text);
+          showChatErrorCard(content, payload.message || "Please try again.", text, payload.retryable !== false);
         }
         $("messages").scrollTop = $("messages").scrollHeight;
       }
@@ -1146,19 +1159,23 @@ async function sendChat(text, { isRetry = false } = {}) {
   }
 }
 
-function showChatErrorCard(container, message, retryText) {
+function showChatErrorCard(container, message, retryText, retryable = true) {
   const errCard = document.createElement("div");
   errCard.className = "chat-error-card";
+  errCard.setAttribute("role", "alert");
   errCard.innerHTML = `
     <div>${esc(message)}</div>
     <div class="chat-error-actions">
-      <button type="button" class="btn-primary small" data-retry="1">Retry message</button>
-      <button type="button" class="btn-ghost small" data-explore="1">Browse Explore</button>
+      ${retryable ? '<button type="button" class="btn-primary small" data-retry="1">Retry message</button>' : ""}
+      <button type="button" class="${retryable ? "btn-ghost" : "btn-primary"} small" data-explore="1">Browse Explore</button>
     </div>`;
-  errCard.querySelector("[data-retry]").onclick = () => {
-    errCard.remove();
-    sendChat(retryText, { isRetry: true });
-  };
+  const retryBtn = errCard.querySelector("[data-retry]");
+  if (retryBtn) {
+    retryBtn.onclick = () => {
+      errCard.remove();
+      sendChat(retryText, { isRetry: true });
+    };
+  }
   errCard.querySelector("[data-explore]").onclick = () => showTab("explore");
   container.appendChild(errCard);
 }
@@ -1263,26 +1280,50 @@ function initVoiceControls() {
     }
     const rec = new SpeechRec();
     rec.lang = state.voiceLang;
-    rec.interimResults = false;
+    // Keep listening across pauses between words; stop after a stretch of silence.
+    rec.continuous = true;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     state.recognition = rec;
     state.isListening = true;
     micBtn.classList.add("listening");
+    micBtn.setAttribute("aria-pressed", "true");
+    const chatInput = $("chat-input");
+    const prevPlaceholder = chatInput.placeholder;
+    const prevValue = chatInput.value;
+    chatInput.placeholder = state.voiceLang === "hi-IN" ? "Bol rahe hain... sun raha hoon" : "Listening... speak now";
+
+    const SILENCE_MS = 2000; // stop once the user has been quiet this long after speaking
+    const MAX_LISTEN_MS = 30000; // hard cap on one voice message
+    let transcript = "";
+    let silenceTimer = null;
+    const maxTimer = setTimeout(() => rec.stop(), MAX_LISTEN_MS);
+    const armSilenceTimer = () => {
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(() => rec.stop(), SILENCE_MS);
+    };
 
     rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || "";
-      if (transcript.trim()) {
-        $("chat-input").value = transcript.trim();
-        sendChat(transcript.trim());
-        $("chat-input").value = "";
+      // Rebuild from all results each time so words are never duplicated.
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const piece = event.results[i]?.[0]?.transcript || "";
+        if (event.results[i].isFinal) finalText += piece;
+        else interimText += piece;
       }
+      transcript = `${finalText} ${interimText}`.replace(/\s+/g, " ").trim();
+      chatInput.value = transcript;
+      armSilenceTimer();
     };
     rec.onerror = (event) => {
       const code = event?.error || "";
       if (code === "not-allowed" || code === "service-not-allowed") {
-        toast("Microphone permission blocked — allow mic access in browser site settings.", "error");
+        toast("Microphone is blocked for this site. Click the lock icon in the address bar, set Microphone to Allow, then reload.", "error");
       } else if (code === "no-speech") {
-        toast("No speech detected — tap the mic and speak clearly.", "info");
+        if (!transcript) toast("No speech detected — tap the mic and speak clearly.", "info");
+      } else if (code === "aborted") {
+        /* stopped on purpose */
       } else if (code === "audio-capture") {
         toast("No microphone found — check your audio input device.", "error");
       } else if (code === "network") {
@@ -1292,10 +1333,27 @@ function initVoiceControls() {
       }
     };
     rec.onend = () => {
+      clearTimeout(silenceTimer);
+      clearTimeout(maxTimer);
       state.isListening = false;
+      state.recognition = null;
       micBtn.classList.remove("listening");
+      micBtn.setAttribute("aria-pressed", "false");
+      chatInput.placeholder = prevPlaceholder;
+      const message = transcript.trim();
+      if (message) {
+        chatInput.value = "";
+        sendChat(message);
+      } else {
+        chatInput.value = prevValue;
+      }
     };
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      rec.onend();
+      toast("Voice input is already starting — tap the mic again in a moment.", "info");
+    }
   };
 }
 
@@ -1357,6 +1415,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       state.token = res.token;
       localStorage.setItem("twiggy_token", res.token);
+      resetChatSession();
       setSignedIn(res.profile);
     } catch (err) {
       $("auth-error").textContent = err.message;
@@ -1385,6 +1444,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       state.token = res.token;
       localStorage.setItem("twiggy_token", res.token);
+      resetChatSession();
       setSignedIn(res.profile);
     } catch (err) {
       $("auth-error").textContent = err.message;
@@ -1404,8 +1464,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
 
   $("new-chat-btn").onclick = () => {
-    state.sessionId = `sess_${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem("twiggy_session", state.sessionId);
+    resetChatSession();
     localStorage.removeItem(chatHistoryKey());
     restoreChatHistory();
     toast("Started a fresh conversation.");

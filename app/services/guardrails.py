@@ -246,6 +246,20 @@ def assert_dish_safe_for_user(
     )
 
 
+def assert_same_city(rest: Restaurant, user_city: str) -> None:
+    """Twiggy delivers within the user's city only (cross-city ETAs run to days)."""
+    if rest.city != user_city:
+        raise AppError(
+            code="RESTAURANT_OUT_OF_CITY",
+            message=f"{rest.name} ({rest.id}) is in {rest.city}; you are in {user_city}",
+            hint=(
+                f"Twiggy delivers within your city. Search restaurants in {user_city}, "
+                "or change your city in your profile."
+            ),
+            status=422,
+        )
+
+
 def check_max_total(
     projected_total: int,
     max_total: int | None,

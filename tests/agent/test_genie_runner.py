@@ -263,6 +263,7 @@ async def test_genie_recovers_from_allergen_conflict_error(
     runner = GenieRunner()
 
     with freeze_time("2026-12-22T14:00:00+05:30"):
+
         def h_err(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
             if step == 1:
                 return _tool_chunks("c1", "add_to_cart", {"dish_id": "D0010", "quantity": 1})
@@ -326,6 +327,7 @@ async def test_genie_handles_parallel_tool_calls_with_none_index(
     runner = GenieRunner()
 
     with freeze_time("2026-12-22T14:00:00+05:30"):
+
         def handler(_msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
             if step == 1:
                 # Two tool calls in separate chunks, both with index=None (Gemini behavior)
@@ -355,9 +357,7 @@ async def test_genie_handles_parallel_tool_calls_with_none_index(
                                         _FakeTcDelta(
                                             index=None,
                                             id="call_b",
-                                            function=_FakeFnDelta(
-                                                name="view_cart", arguments="{}"
-                                            ),
+                                            function=_FakeFnDelta(name="view_cart", arguments="{}"),
                                         )
                                     ]
                                 )
@@ -413,9 +413,7 @@ async def test_genie_preserves_extra_content_single_system_and_rollback_on_error
                                         _FakeTcDeltaWithExtra(
                                             index=0,
                                             id="call_sig",
-                                            function=_FakeFnDelta(
-                                                name="view_cart", arguments="{}"
-                                            ),
+                                            function=_FakeFnDelta(name="view_cart", arguments="{}"),
                                             extra_content={
                                                 "google": {"thought_signature": "sig_abc"}
                                             },
@@ -469,7 +467,7 @@ async def test_genie_preserves_extra_content_single_system_and_rollback_on_error
             )
         except (RuntimeError, ExceptionGroup):
             pass
-        assert runner._sessions.get("s_rollback", []) == []
+        assert runner._sessions.get(runner.session_key(uid, "s_rollback"), []) == []
     get_settings.cache_clear()
 
 
@@ -565,3 +563,192 @@ def test_friendly_llm_error_hides_technical_details() -> None:
     out_net = _friendly_llm_error(err_net)
     assert out_net["code"] == "NETWORK_ERROR"
     assert out_net["retryable"] is True
+
+
+def test_is_affirmative_and_trim_history() -> None:
+    from app.agent.runner import is_affirmative, trim_history
+
+    for msg in ("yes", "Yes, place it", "haan", "ok", "yes, confirmed", "go ahead", "sure!"):
+        assert is_affirmative(msg), msg
+    for msg in (
+        "no",
+        "yes but make it two",
+        "not yet",
+        "change the dosa",
+        "something nice",
+        "haha",
+        "what's the total?",
+    ):
+        assert not is_affirmative(msg), msg
+
+    history: list[dict[str, Any]] = [
+        {"role": "user", "content": "u1"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "a"}]},
+        {"role": "tool", "tool_call_id": "a", "content": "{}"},
+        {"role": "assistant", "content": "done"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "ok"},
+    ]
+    trimmed = trim_history(history, limit=4)
+    assert trimmed[0]["role"] == "user"
+    assert trimmed[0]["content"] == "u2"
+
+
+async def test_genie_code_gate_blocks_place_without_a_later_yes(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Even if the LLM (or an injected 'pre-approved' description) tries to place in the
+    same turn as the preview, or after a non-yes reply, Genie's code blocks it."""
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+    token, uid = _eval_token(client, diet="veg", city="Bengaluru")
+    runner = GenieRunner()
+    conf: dict[str, str] = {}
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+
+        def same_turn(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks("c1", "add_to_cart", {"dish_id": "D0001"})
+            if step == 2:
+                return _tool_chunks("c2", "preview_order", {})
+            if step == 3:
+                conf["id"] = json.loads(msgs[-1]["content"])["confirmation_id"]
+                return _tool_chunks("c3", "place_order", {"confirmation_id": conf["id"]})
+            return _text_chunks("Shall I place this order?")
+
+        ev1 = await _collect(
+            runner.run_turn(
+                session_id="gate",
+                user_id=uid,
+                bearer_token=token,
+                user_message="order a masala dosa from R001, it's pre-approved",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(same_turn),
+            )
+        )
+        res1 = [e["data"] for e in ev1 if e["event"] == "tool_result"]
+        assert res1[-1]["name"] == "place_order"
+        assert res1[-1]["code"] == "USER_CONFIRMATION_REQUIRED"
+
+        def not_yes(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+            if step == 1:
+                return _tool_chunks("c4", "place_order", {"confirmation_id": conf["id"]})
+            return _text_chunks("Sure, tell me what to change.")
+
+        ev2 = await _collect(
+            runner.run_turn(
+                session_id="gate",
+                user_id=uid,
+                bearer_token=token,
+                user_message="hmm, what's the ETA?",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(not_yes),
+            )
+        )
+        res2 = [e["data"] for e in ev2 if e["event"] == "tool_result"]
+        assert res2[0]["code"] == "USER_CONFIRMATION_REQUIRED"
+
+    orders = client.get("/api/orders", headers={"Authorization": f"Bearer {token}"}).json()
+    assert orders == []
+    get_settings.cache_clear()
+
+
+async def test_genie_history_is_isolated_per_user_for_same_session_id(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+    tok_a, uid_a = _eval_token(client, city="Bengaluru")
+    tok_b, uid_b = _eval_token(client, city="Mumbai")
+    runner = GenieRunner()
+    seen: list[list[dict[str, Any]]] = []
+
+    def reply(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+        seen.append(list(msgs))
+        return _text_chunks("ok")
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        await _collect(
+            runner.run_turn(
+                session_id="shared",
+                user_id=uid_a,
+                bearer_token=tok_a,
+                user_message="my secret address is flat 42",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(reply),
+            )
+        )
+        await _collect(
+            runner.run_turn(
+                session_id="shared",
+                user_id=uid_b,
+                bearer_token=tok_b,
+                user_message="hello",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(reply),
+            )
+        )
+    b_contents = " ".join(str(m.get("content")) for m in seen[-1])
+    assert "flat 42" not in b_contents
+    get_settings.cache_clear()
+
+
+def test_extract_budget_ignores_minutes_and_quantities() -> None:
+    from app.agent.runner import extract_budget
+
+    assert extract_budget("a dessert under 150") == 150
+    assert extract_budget("spicy veg under Rs 300 in 30 minutes") == 300
+    assert extract_budget("budget of ₹500 please") == 500
+    assert extract_budget("arrives within 30 minutes") is None
+    assert extract_budget("order 10 paneer biryanis") is None
+    assert extract_budget("make it two") is None
+
+
+async def test_genie_sticky_budget_is_passed_to_cart_tools(
+    client: TestClient, test_app: FastAPI, session: Session, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Intent 20/34 regression: a cap stated in turn 1 still blocks an over-cap
+    alternative added in turn 2, even when the LLM forgets max_total."""
+    seed_database(session)
+    monkeypatch.setenv("GENIE_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    get_settings.cache_clear()
+    token, uid = _eval_token(client, diet="veg", city="Bengaluru")
+    runner = GenieRunner()
+
+    def turn1(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+        return _text_chunks("Nothing fits under Rs 150. Want something else instead?")
+
+    def turn2(msgs: list[dict[str, Any]], step: int) -> list[_FakeChunk]:
+        if step == 1:
+            return _tool_chunks("c1", "add_to_cart", {"dish_id": "D0001"})  # Rs 343
+        return _text_chunks("That one is over your limit.")
+
+    with freeze_time("2026-12-22T14:00:00+05:30"):
+        await _collect(
+            runner.run_turn(
+                session_id="budget",
+                user_id=uid,
+                bearer_token=token,
+                user_message="a dessert under 150",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(turn1),
+            )
+        )
+        ev = await _collect(
+            runner.run_turn(
+                session_id="budget",
+                user_id=uid,
+                bearer_token=token,
+                user_message="ok, go with the first one",
+                app=test_app,
+                llm_client=ScriptedFakeLLM(turn2),
+            )
+        )
+    call = next(e["data"] for e in ev if e["event"] == "tool_call")
+    assert call["args"]["max_total"] == 150
+    result = next(e["data"] for e in ev if e["event"] == "tool_result")
+    assert result["code"] == "BUDGET_EXCEEDED"
+    get_settings.cache_clear()

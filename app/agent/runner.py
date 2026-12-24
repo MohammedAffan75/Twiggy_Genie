@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -27,6 +28,57 @@ _CART_MUTATING_TOOLS = {
     "clear_cart",
     "place_order",
 }
+MAX_HISTORY_MESSAGES = 24
+
+_AFFIRMATIVE_RE = re.compile(
+    r"^\s*(yes|yeah|yep|yup|ya|haan|han|ha|ji|ji haan|haan ji|ok|okay|sure|confirm(ed)?|"
+    r"go ahead|place it|place (the )?order|do it|proceed|theek hai|thik hai|done)\b",
+    re.IGNORECASE,
+)
+_NEGATION_RE = re.compile(
+    r"\b(no|nope|nahi|nahin|don'?t|do not|not|wait|cancel|change|instead|but|remove|swap)\b",
+    re.IGNORECASE,
+)
+
+
+_BUDGET_RE = re.compile(
+    r"\b(?:under|below|less than|within|upto|up to|max(?:imum)?|budget(?: of| is)?|"
+    r"not more than|tak|ke andar)\s*(?:rs\.?|inr|\u20b9)?\s*(\d{2,5})"
+    r"(?!\s*(?:min|mins|minute|minutes|km|kms))\b",
+    re.IGNORECASE,
+)
+_BUDGET_TOOLS = {"add_to_cart", "update_cart_item", "preview_order", "place_order"}
+
+
+def extract_budget(message: str) -> int | None:
+    """Price cap the user stated in this message ("under 300", "budget Rs 500"), if any."""
+    match = _BUDGET_RE.search(message)
+    if not match:
+        return None
+    value = int(match.group(1))
+    return value if value >= 50 else None
+
+
+def is_affirmative(message: str) -> bool:
+    """True only for a short, explicit yes to the last preview (code-level gate, not the LLM)."""
+    text = message.strip()
+    if not text or len(text) > 60:
+        return False
+    return bool(_AFFIRMATIVE_RE.search(text)) and not _NEGATION_RE.search(text)
+
+
+def trim_history(
+    history: list[dict[str, Any]], limit: int = MAX_HISTORY_MESSAGES
+) -> list[dict[str, Any]]:
+    """Keep the last `limit` messages, starting at a user message.
+
+    A slice that starts with a tool message (or an assistant tool_call without its
+    results) is rejected by OpenAI-compatible APIs, so drop until the first user turn.
+    """
+    trimmed = history[-limit:]
+    while trimmed and trimmed[0].get("role") != "user":
+        trimmed = trimmed[1:]
+    return trimmed
 
 
 def _tool_status_message(name: str, args: dict[str, Any]) -> str:
@@ -126,8 +178,7 @@ def mcp_tools_to_openai_tools(mcp_tools: list[Any]) -> list[dict[str, Any]]:
         props = raw_params.get("properties")
         if isinstance(props, dict):
             raw_params["properties"] = {
-                k: _simplify_schema_prop(v) if isinstance(v, dict) else v
-                for k, v in props.items()
+                k: _simplify_schema_prop(v) if isinstance(v, dict) else v for k, v in props.items()
             }
         raw_params.pop("title", None)
         converted.append(
@@ -172,10 +223,58 @@ def _parse_tool_result(result: Any) -> tuple[bool, str, str, dict[str, Any]]:
 
 class GenieRunner:
     def __init__(self) -> None:
+        # Keyed by "<user_id>:<session_id>" so one user can never read another's history.
         self._sessions: dict[str, list[dict[str, Any]]] = {}
+        # Last preview per conversation: confirmation id, high-value flag, turn number,
+        # and how many explicit "yes" messages the user has sent since that preview.
+        self._pending: dict[str, dict[str, Any]] = {}
+        self._turns: dict[str, int] = {}
+        # Price cap from the user's words ("under 150"); injected as max_total into cart and
+        # order tools for the rest of the conversation, so alternatives can't break it.
+        self._budget: dict[str, int] = {}
 
-    def clear_session(self, session_id: str) -> None:
-        self._sessions.pop(session_id, None)
+    @staticmethod
+    def session_key(user_id: str, session_id: str) -> str:
+        return f"{user_id}:{session_id}"
+
+    def clear_session(self, session_id: str, user_id: str = "") -> None:
+        key = self.session_key(user_id, session_id)
+        self._sessions.pop(key, None)
+        self._pending.pop(key, None)
+        self._turns.pop(key, None)
+        self._budget.pop(key, None)
+
+    def _gate_place_order(
+        self, key: str, turn_no: int, args: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Code-level confirmation gate for Genie (M4): returns an error payload to block.
+
+        place_order may run only when (1) preview_order produced this confirmation id in an
+        EARLIER turn, and (2) the user's message since then is an explicit yes. For totals
+        above the high-value threshold, high_value_confirmed is honoured only after a
+        second, separate yes. The MCP server enforces the id itself; this stops the LLM
+        from previewing and placing in one turn (e.g. a "pre-approved" injection).
+        """
+        pending = self._pending.get(key)
+        block = {
+            "ok": False,
+            "code": "USER_CONFIRMATION_REQUIRED",
+            "message": "The user has not confirmed this preview yet.",
+            "hint": (
+                "Show the preview_order summary and ask 'Shall I place this order?'. "
+                "Wait for the user's explicit yes in their next message."
+            ),
+        }
+        if (
+            pending is None
+            or pending["turn"] >= turn_no
+            or pending["yes_count"] < 1
+            or str(args.get("confirmation_id", "")) != pending["confirmation_id"]
+        ):
+            return block
+        if args.get("high_value_confirmed") and pending["yes_count"] < 2:
+            args["high_value_confirmed"] = False
+        return None
 
     @asynccontextmanager
     async def _open_mcp(
@@ -192,7 +291,8 @@ class GenieRunner:
                 transport=transport, base_url="http://testserver", headers=headers
             ) as http_client:
                 async with streamable_http_client(
-                    mcp_url, http_client=http_client  # type: ignore[arg-type]
+                    mcp_url,
+                    http_client=http_client,  # type: ignore[arg-type]
                 ) as (read_stream, write_stream):
                     async with ClientSession(read_stream, write_stream) as mcp_sess:
                         await mcp_sess.initialize()
@@ -200,7 +300,8 @@ class GenieRunner:
         else:
             async with httpx.AsyncClient(headers=headers) as http_client:
                 async with streamable_http_client(
-                    mcp_url, http_client=http_client  # type: ignore[arg-type]
+                    mcp_url,
+                    http_client=http_client,  # type: ignore[arg-type]
                 ) as (read_stream, write_stream):
                     async with ClientSession(read_stream, write_stream) as mcp_sess:
                         await mcp_sess.initialize()
@@ -231,9 +332,13 @@ class GenieRunner:
                 yield {
                     "event": "error",
                     "data": {
-                        "code": "LLM_NOT_CONFIGURED",
-                        "message": "LLM_API_KEY is not configured",
-                        "hint": "Set LLM_API_KEY in your environment.",
+                        "code": "SERVICE_UNAVAILABLE",
+                        "message": (
+                            "Genie is offline right now. You can still browse menus "
+                            "and order from the Explore tab."
+                        ),
+                        "retryable": False,
+                        "hint": "Server: set LLM_API_KEY in the environment.",
                     },
                 }
                 return
@@ -242,10 +347,18 @@ class GenieRunner:
                 api_key=settings.LLM_API_KEY,
             )
 
-        prior_history = self._sessions.get(session_id, [])
-        turn_history = [*prior_history, {"role": "user", "content": user_message}]
-        if len(turn_history) > 24:
-            turn_history = turn_history[-24:]
+        key = self.session_key(user_id, session_id)
+        turn_no = self._turns.get(key, 0) + 1
+        self._turns[key] = turn_no
+        pending = self._pending.get(key)
+        if pending is not None:
+            pending["yes_count"] = pending["yes_count"] + 1 if is_affirmative(user_message) else 0
+        stated_budget = extract_budget(user_message)
+        if stated_budget is not None:
+            self._budget[key] = stated_budget
+
+        prior_history = self._sessions.get(key, [])
+        turn_history = trim_history([*prior_history, {"role": "user", "content": user_message}])
 
         tool_traces: list[dict[str, Any]] = []
         prompt_tokens = 0
@@ -267,16 +380,13 @@ class GenieRunner:
             _, _, _, cart_payload = _parse_tool_result(cart_res)
 
             system_prompt = load_system_prompt(prof_payload)
-            cart_ctx = (
-                "Current cart state (freshly read via view_cart): "
-                + json.dumps(
-                    {
-                        "restaurant": cart_payload.get("restaurant"),
-                        "items": cart_payload.get("items", []),
-                        "total": cart_payload.get("total", 0),
-                    },
-                    ensure_ascii=False,
-                )
+            cart_ctx = "Current cart state (freshly read via view_cart): " + json.dumps(
+                {
+                    "restaurant": cart_payload.get("restaurant"),
+                    "items": cart_payload.get("items", []),
+                    "total": cart_payload.get("total", 0),
+                },
+                ensure_ascii=False,
             )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": f"{system_prompt}\n\n{cart_ctx}"},
@@ -441,8 +551,37 @@ class GenieRunner:
                         "data": {"message": _tool_status_message(fn_name, parsed_args)},
                     }
                     yield {"event": "tool_call", "data": {"name": fn_name, "args": parsed_args}}
-                    mcp_res = await mcp_sess.call_tool(fn_name, parsed_args)
-                    ok, code, summary, payload = _parse_tool_result(mcp_res)
+                    sticky_budget = self._budget.get(key)
+                    if (
+                        sticky_budget is not None
+                        and fn_name in _BUDGET_TOOLS
+                        and parsed_args.get("max_total") is None
+                    ):
+                        parsed_args["max_total"] = sticky_budget
+                    blocked = (
+                        self._gate_place_order(key, turn_no, parsed_args)
+                        if fn_name == "place_order"
+                        else None
+                    )
+                    if blocked is not None:
+                        ok, code, summary, payload = (
+                            False,
+                            str(blocked["code"]),
+                            str(blocked["message"]),
+                            blocked,
+                        )
+                    else:
+                        mcp_res = await mcp_sess.call_tool(fn_name, parsed_args)
+                        ok, code, summary, payload = _parse_tool_result(mcp_res)
+                    if ok and fn_name == "preview_order":
+                        self._pending[key] = {
+                            "confirmation_id": str(payload.get("confirmation_id", "")),
+                            "requires_high_value": bool(payload.get("requires_high_value")),
+                            "turn": turn_no,
+                            "yes_count": 0,
+                        }
+                    elif ok and fn_name in _CART_MUTATING_TOOLS:
+                        self._pending.pop(key, None)
                     tr_data: dict[str, Any] = {
                         "name": fn_name,
                         "ok": ok,
@@ -472,7 +611,7 @@ class GenieRunner:
                         _, _, _, fresh_cart_payload = _parse_tool_result(fresh_cart)
                         yield {"event": "cart_updated", "data": {"cart": fresh_cart_payload}}
 
-        self._sessions[session_id] = turn_history[-24:]
+        self._sessions[key] = trim_history(turn_history)
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         cost_usd = round(
