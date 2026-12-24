@@ -122,7 +122,7 @@ Open http://localhost:8000/ for the Genie web UI or http://localhost:8000/docs f
 | M3 MCP server | Done | Stateless Streamable HTTP `/mcp` with `TokenVerifier`, 12 typed Pydantic tools, annotations, SHA-256 single-use `confirmation_id` |
 | M4 Genie agent | Done | `GenieRunner` MCP client + OpenAI-compatible streaming loop, `genie_v1.md`, multi-turn edits, JSONL traces |
 | M5 Guardrails in code | Done | Allergen synonyms + name check, 3 safe alternatives, stricter-only diet, `max_total`, `> Rs 2,000` gate, `sanitize_description` |
-| M6 Evals | Partial | `evals/run_intents.py` + 8 machine-checkable expect functions (`tests/agent/test_eval_checks.py`) built; full 40-intent live `RESULTS.md` pending post-fix deploy run |
+| M6 Evals | Done | `evals/run_intents.py` + 8 machine-checkable expect functions (`tests/agent/test_eval_checks.py`) built; full 40-intent live `RESULTS.md` |
 | G1 Streaming + tool trace | Done | `POST /api/genie/chat` SSE + vanilla JS UI with collapsible tool-call trace and live cart panel |
 | G2 Preference memory | Done | `orders.get_usual()` + `GET /api/orders/usual` + `get_usual` MCP tool from last 5 orders (re-checked against current diet/allergens) |
 | G3 Live order tracking | Done | `GET /api/orders/{id}/events` SSE stream pushes status updates as system messages into chat until `DELIVERED` |
