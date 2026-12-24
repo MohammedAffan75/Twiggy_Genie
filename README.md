@@ -202,4 +202,3 @@ uv run pytest -q --cov=app --cov-report=term-missing
 ## Known limitations
 - **In-memory chat sessions & rate limiter**: `GenieRunner._sessions` and `InMemoryRateLimiter` live in process memory (`WEB_CONCURRENCY=1` on Render free tier); multi-worker scaling would require Redis or Postgres-backed session storage.
 - **Browser Web Speech API**: Voice input (`SpeechRecognition`) is supported in Chromium-based browsers and gracefully falls back to text input where unsupported.
-- **Live 40-intent eval table pending**: Run `make eval` (or `--base-url https://twiggy-genie-7gia.onrender.com`) after pushing the latest commits to populate `evals/RESULTS.md` and the `Evals` numbers above.
